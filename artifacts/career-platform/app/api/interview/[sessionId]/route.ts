@@ -25,11 +25,13 @@ export async function GET(
     return NextResponse.json({ error: "Session not found" }, { status: 404 });
   }
 
+  // session.uid is Firebase UID; look up the DB user to compare by cuid
   const user = await db.user.findUnique({ where: { firebaseUid: session.uid } });
   if (!user || interviewSession.userId !== user.id) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
+  // Find the current unanswered question (if any)
   const currentQuestion = interviewSession.questions.find(
     (q) => q.answerText === null
   ) ?? null;

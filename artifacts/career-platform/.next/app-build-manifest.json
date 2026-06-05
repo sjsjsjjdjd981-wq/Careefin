@@ -11,65 +11,25 @@
       "static/chunks/main-app.js",
       "static/chunks/app/not-found.js"
     ],
-    "/auth/login/page": [
-      "static/chunks/webpack.js",
-      "static/chunks/main-app.js",
-      "static/chunks/app/auth/login/page.js"
-    ],
     "/dashboard/page": [
       "static/chunks/webpack.js",
       "static/chunks/main-app.js",
       "static/chunks/app/dashboard/page.js"
     ],
-    "/interview/page": [
+    "/profile/page": [
       "static/chunks/webpack.js",
       "static/chunks/main-app.js",
-      "static/chunks/app/interview/page.js"
+      "static/chunks/app/profile/page.js"
     ],
-    "/api/interview/[sessionId]/route": [
+    "/report/page": [
       "static/chunks/webpack.js",
       "static/chunks/main-app.js",
-      "static/chunks/app/api/interview/[sessionId]/route.js"
+      "static/chunks/app/report/page.js"
     ],
-    "/icon/route": [
+    "/api/interactions/explore/route": [
       "static/chunks/webpack.js",
       "static/chunks/main-app.js",
-      "static/chunks/app/icon/route.js"
-    ],
-    "/auth/session/route": [
-      "static/chunks/webpack.js",
-      "static/chunks/main-app.js",
-      "static/chunks/app/auth/session/route.js"
-    ],
-    "/auth/unlock/page": [
-      "static/chunks/webpack.js",
-      "static/chunks/main-app.js",
-      "static/chunks/app/auth/unlock/page.js"
-    ],
-    "/auth/code/verify/route": [
-      "static/chunks/webpack.js",
-      "static/chunks/main-app.js",
-      "static/chunks/app/auth/code/verify/route.js"
-    ],
-    "/onboarding/stage/page": [
-      "static/chunks/webpack.js",
-      "static/chunks/main-app.js",
-      "static/chunks/app/onboarding/stage/page.js"
-    ],
-    "/api/onboarding/stage/route": [
-      "static/chunks/webpack.js",
-      "static/chunks/main-app.js",
-      "static/chunks/app/api/onboarding/stage/route.js"
-    ],
-    "/api/interview/[sessionId]/start/route": [
-      "static/chunks/webpack.js",
-      "static/chunks/main-app.js",
-      "static/chunks/app/api/interview/[sessionId]/start/route.js"
-    ],
-    "/api/interview/[sessionId]/answer/route": [
-      "static/chunks/webpack.js",
-      "static/chunks/main-app.js",
-      "static/chunks/app/api/interview/[sessionId]/answer/route.js"
+      "static/chunks/app/api/interactions/explore/route.js"
     ]
   }
 }

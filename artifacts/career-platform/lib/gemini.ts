@@ -218,6 +218,9 @@ export async function generateQuestion(ctx: InterviewContext): Promise<string> {
 
 // ─────────────────────────────────────────────────────────────
 // MCQ QUESTION GENERATION
+// Student controls single/multiple mode via UI toggle.
+// AI only generates the question text + options (no selectionMode).
+// The UI always appends an "Other" option — AI must NOT include it.
 // ─────────────────────────────────────────────────────────────
 
 export interface MCQOption {
@@ -227,8 +230,7 @@ export interface MCQOption {
 
 export interface MCQQuestion {
   questionText: string;
-  options: MCQOption[];
-  selectionMode: "single" | "multiple";
+  options: MCQOption[]; // 2–5 options, no "Other" — UI adds that
 }
 
 function buildMCQPrompt(ctx: InterviewContext): string {
@@ -252,50 +254,46 @@ function buildMCQPrompt(ctx: InterviewContext): string {
 
   let taskInstruction: string;
   if (questionNo === 1) {
-    taskInstruction = `Opening question — make it warm and easy. Tie it to their academic background. Do NOT say "tell me about yourself."`;
+    taskInstruction = `Opening question — warm and easy. Tie it to their academic background. Do NOT say "tell me about yourself."`;
   } else if (questionNo === TOTAL_QUESTIONS) {
-    taskInstruction = `Final question — ask something simple and forward-looking about what life they hope for in the future.`;
+    taskInstruction = `Final question — simple and forward-looking about the kind of life they want in the future.`;
   } else {
-    taskInstruction = `Ask about: "${suggestedArea}". If this area was already covered in history, pick the nearest uncovered area. Ask the simplest, most direct version.`;
+    taskInstruction = `Ask about: "${suggestedArea}". If already covered, pick the nearest uncovered area. Ask the simplest, most direct version.`;
   }
 
   const langRule = languageInstruction(language);
 
   return `You are conducting a friendly career discovery chat with an Indian student.
-Generate the next question as a short, friendly MCQ.
+Generate the next interview question as a short MCQ.
 
 STUDENT PROFILE:
 ${profile}
 ${historyBlock}
 ${langRule}
 
-YOUR STYLE:
-- Sound like a curious friend, not a counsellor or examiner
-- Keep the question SHORT — max 2 short sentences
-- Use everyday words only
-- Do NOT start with filler like "That's great", "Interesting", "Bahut achha"
-- Do NOT repeat any question already asked
+STYLE:
+- Sound like a curious friend, not a counsellor
+- Question: max 2 short sentences, everyday words
+- Do NOT start with "That's great", "Interesting", "Bahut achha" or any filler
+- Do NOT repeat any question from the conversation so far
 
 WHAT TO ASK NOW:
 ${taskInstruction}
 
 OPTION RULES:
-- Generate between 2 and 6 options depending on what makes sense for this question
-- Each option must be SHORT — ideally 2 to 7 words, max 10 words
-- Options must be clearly distinct from each other
-- No overlapping or redundant options
-- If the question asks about a preference where only one can truly apply, use "single"
-- If the question asks about something where multiple things can apply at once (e.g. interests, subjects, strengths), use "multiple"
-- Use option ids: "a", "b", "c", "d", "e", "f"
+- Generate 2 to 5 options
+- Each option: max 7 words, short and clear
+- Options must be distinct — no overlapping meanings
+- Do NOT include an "Other" option — the UI adds that automatically
+- Use option ids: "a", "b", "c", "d", "e"
 
-OUTPUT: Return ONLY a JSON object, no markdown, no explanation:
+OUTPUT — return ONLY this JSON, no markdown, no explanation:
 {
   "questionText": "short friendly question here",
   "options": [
     {"id": "a", "text": "option text"},
     {"id": "b", "text": "option text"}
-  ],
-  "selectionMode": "single" or "multiple"
+  ]
 }`;
 }
 
@@ -307,7 +305,7 @@ function validateMCQ(parsed: unknown): MCQQuestion {
     throw new Error("MCQ: missing questionText");
 
   if (!Array.isArray(p.options) || p.options.length < 2 || p.options.length > 6)
-    throw new Error("MCQ: options must be 2-6");
+    throw new Error(`MCQ: options must be 2–6, got ${Array.isArray(p.options) ? p.options.length : "non-array"}`);
 
   for (const opt of p.options) {
     if (!opt || typeof opt !== "object") throw new Error("MCQ: invalid option");
@@ -316,16 +314,12 @@ function validateMCQ(parsed: unknown): MCQQuestion {
       throw new Error("MCQ: option missing id or text");
   }
 
-  if (p.selectionMode !== "single" && p.selectionMode !== "multiple")
-    throw new Error("MCQ: invalid selectionMode");
-
   return {
     questionText: (p.questionText as string).trim(),
     options: (p.options as Array<{ id: string; text: string }>).map((o) => ({
       id: o.id,
       text: o.text.trim(),
     })),
-    selectionMode: p.selectionMode as "single" | "multiple",
   };
 }
 
