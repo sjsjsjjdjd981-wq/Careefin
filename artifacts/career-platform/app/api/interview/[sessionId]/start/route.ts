@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSession } from "@/lib/session";
 import { db } from "@/lib/db";
-import { generateQuestion, QuotaExceededError, TOTAL_QUESTIONS, type InterviewLanguage } from "@/lib/gemini";
+import { generateMCQQuestion, QuotaExceededError, TOTAL_QUESTIONS, type InterviewLanguage } from "@/lib/gemini";
 
 const VALID_LANGUAGES: InterviewLanguage[] = ["english", "hindi", "hinglish"];
 
@@ -50,7 +50,6 @@ export async function POST(
     ? body.language
     : "english";
 
-  // Save chosen language to the session
   await db.interviewSession.update({
     where: { id: sessionId },
     data: { language },
@@ -58,19 +57,36 @@ export async function POST(
 
   const { stageProfile } = interviewSession;
 
-  const questionText = await generateQuestion({
-    stage: stageProfile.stage,
-    stream: stageProfile.stream,
-    subjects: stageProfile.subjects,
-    graduationDegree: stageProfile.graduationDegree,
-    history: [],
-    questionNo: 1,
-    language,
-  });
+  try {
+    const mcq = await generateMCQQuestion({
+      stage: stageProfile.stage,
+      stream: stageProfile.stream,
+      subjects: stageProfile.subjects,
+      graduationDegree: stageProfile.graduationDegree,
+      history: [],
+      questionNo: 1,
+      language,
+    });
 
-  const question = await db.interviewQuestion.create({
-    data: { sessionId, questionNo: 1, questionText },
-  });
+    const question = await db.interviewQuestion.create({
+      data: {
+        sessionId,
+        questionNo: 1,
+        questionText: mcq.questionText,
+        options: mcq.options,
+        selectionMode: mcq.selectionMode,
+        selectedOptionIds: [],
+      },
+    });
 
-  return NextResponse.json({ question, language, totalQuestions: TOTAL_QUESTIONS });
+    return NextResponse.json({ question, language, totalQuestions: TOTAL_QUESTIONS });
+  } catch (err) {
+    if (err instanceof QuotaExceededError) {
+      return NextResponse.json(
+        { error: "quota_exceeded", message: "AI is temporarily unavailable." },
+        { status: 503 }
+      );
+    }
+    throw err;
+  }
 }

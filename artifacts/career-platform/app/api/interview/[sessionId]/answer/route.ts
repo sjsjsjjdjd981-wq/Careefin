@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSession } from "@/lib/session";
 import { db } from "@/lib/db";
-import { generateQuestion, QuotaExceededError, TOTAL_QUESTIONS, type InterviewLanguage } from "@/lib/gemini";
+import { generateMCQQuestion, QuotaExceededError, TOTAL_QUESTIONS, type InterviewLanguage, type MCQOption } from "@/lib/gemini";
 import { generateAndSaveProfile } from "@/lib/profileGeneration";
 
 export async function POST(
@@ -16,9 +16,23 @@ export async function POST(
   const { sessionId } = await params;
 
   const body = await req.json().catch(() => ({}));
-  const answerText: string = (body.answerText ?? "").trim();
 
-  if (!answerText || answerText.length < 2) {
+  // Support both MCQ answers (selectedOptionIds + options) and legacy text answers
+  const selectedOptionIds: string[] = Array.isArray(body.selectedOptionIds) ? body.selectedOptionIds : [];
+  const submittedOptions: MCQOption[] = Array.isArray(body.options) ? body.options : [];
+
+  // Derive human-readable answerText from selected options
+  let answerText: string = (body.answerText ?? "").trim();
+  if (selectedOptionIds.length > 0 && submittedOptions.length > 0) {
+    const selectedTexts = selectedOptionIds
+      .map((id) => submittedOptions.find((o) => o.id === id)?.text)
+      .filter(Boolean);
+    if (selectedTexts.length > 0) {
+      answerText = selectedTexts.join(" / ");
+    }
+  }
+
+  if (!answerText || answerText.length < 1) {
     return NextResponse.json({ error: "Answer cannot be empty" }, { status: 400 });
   }
 
@@ -46,10 +60,10 @@ export async function POST(
   const language = (interviewSession.language as InterviewLanguage) ?? "english";
   const { stageProfile } = interviewSession;
 
-  // ── Find current unanswered question ─────────────────────────────────────
+  // ── Find current unanswered question ──────────────────────────────────────
   const currentQuestion = interviewSession.questions.find((q) => q.answerText === null);
 
-  // ── Recovery: answer already saved but next question generation failed ───
+  // ── Recovery: answer already saved but next question generation failed ─────
   if (!currentQuestion) {
     const answeredQuestions = interviewSession.questions.filter((q) => q.answerText !== null);
     const answeredCount = answeredQuestions.length;
@@ -65,13 +79,12 @@ export async function POST(
 
     const lastAnswered = answeredQuestions[answeredQuestions.length - 1];
     const nextQuestionNo = lastAnswered.questionNo + 1;
-
     const history = answeredQuestions.map((q) => ({
       question: q.questionText,
       answer: q.answerText!,
     }));
 
-    const questionText = await generateQuestion({
+    const mcq = await generateMCQQuestion({
       stage: stageProfile.stage,
       stream: stageProfile.stream,
       subjects: stageProfile.subjects,
@@ -82,26 +95,32 @@ export async function POST(
     });
 
     const nextQuestion = await db.interviewQuestion.create({
-      data: { sessionId, questionNo: nextQuestionNo, questionText },
+      data: {
+        sessionId,
+        questionNo: nextQuestionNo,
+        questionText: mcq.questionText,
+        options: mcq.options,
+        selectionMode: mcq.selectionMode,
+        selectedOptionIds: [],
+      },
     });
 
-    return NextResponse.json({
-      completed: false,
-      question: nextQuestion,
-      totalQuestions: TOTAL_QUESTIONS,
-    });
+    return NextResponse.json({ completed: false, question: nextQuestion, totalQuestions: TOTAL_QUESTIONS });
   }
 
-  // ── Normal flow: save answer ──────────────────────────────────────────────
+  // ── Normal flow: save answer ───────────────────────────────────────────────
   await db.interviewQuestion.update({
     where: { id: currentQuestion.id },
-    data: { answerText, answeredAt: new Date() },
+    data: {
+      answerText,
+      selectedOptionIds,
+      answeredAt: new Date(),
+    },
   });
 
   const nextQuestionNo = currentQuestion.questionNo + 1;
 
   if (nextQuestionNo > TOTAL_QUESTIONS) {
-    // Final answer — mark session complete and kick off profile generation
     await db.interviewSession.update({
       where: { id: sessionId },
       data: { status: "COMPLETED", completedAt: new Date() },
@@ -110,14 +129,14 @@ export async function POST(
     return NextResponse.json({ completed: true });
   }
 
-  // ── Generate next question ────────────────────────────────────────────────
+  // ── Generate next MCQ question ─────────────────────────────────────────────
   const history = interviewSession.questions
     .filter((q) => q.answerText !== null)
     .map((q) => ({ question: q.questionText, answer: q.answerText! }));
   history.push({ question: currentQuestion.questionText, answer: answerText });
 
   try {
-    const questionText = await generateQuestion({
+    const mcq = await generateMCQQuestion({
       stage: stageProfile.stage,
       stream: stageProfile.stream,
       subjects: stageProfile.subjects,
@@ -128,14 +147,17 @@ export async function POST(
     });
 
     const nextQuestion = await db.interviewQuestion.create({
-      data: { sessionId, questionNo: nextQuestionNo, questionText },
+      data: {
+        sessionId,
+        questionNo: nextQuestionNo,
+        questionText: mcq.questionText,
+        options: mcq.options,
+        selectionMode: mcq.selectionMode,
+        selectedOptionIds: [],
+      },
     });
 
-    return NextResponse.json({
-      completed: false,
-      question: nextQuestion,
-      totalQuestions: TOTAL_QUESTIONS,
-    });
+    return NextResponse.json({ completed: false, question: nextQuestion, totalQuestions: TOTAL_QUESTIONS });
   } catch (err) {
     if (err instanceof QuotaExceededError) {
       return NextResponse.json(
@@ -147,15 +169,11 @@ export async function POST(
   }
 }
 
-// ── Profile generation trigger ────────────────────────────────────────────────
-// Creates a PENDING StudentProfile row then fires generation in the background.
-// The answer route returns immediately — generation continues asynchronously.
 async function triggerProfileGeneration(
   sessionId: string,
   userId: string,
   stageProfile: { stage: string; stream: string | null; subjects: string[]; graduationDegree: string | null }
 ): Promise<void> {
-  // Idempotency: don't create a second profile if one already exists
   const existing = await db.studentProfile.findUnique({ where: { sessionId } });
   if (existing) return;
 
@@ -178,7 +196,6 @@ async function triggerProfileGeneration(
     },
   });
 
-  // Fire and forget — don't block the response
   generateAndSaveProfile(newProfile.id).catch((err) =>
     console.error("[answer route] Profile generation error:", err)
   );

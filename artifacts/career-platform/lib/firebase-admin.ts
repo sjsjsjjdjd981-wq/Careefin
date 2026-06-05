@@ -9,15 +9,7 @@ function initAdmin() {
     throw new Error("FIREBASE_SERVICE_ACCOUNT_KEY environment variable is not set.");
   }
 
-  // Handle cases where the JSON was stored with literal newlines instead of \n
-  const normalized = serviceAccountKey.replace(/\n/g, "\\n");
-  const serviceAccount = JSON.parse(normalized);
-
-  // Restore actual newlines in private_key field
-  if (serviceAccount.private_key) {
-    serviceAccount.private_key = serviceAccount.private_key.replace(/\\n/g, "\n");
-  }
-
+  const serviceAccount = JSON.parse(serviceAccountKey);
   initializeApp({ credential: cert(serviceAccount) });
 }
 

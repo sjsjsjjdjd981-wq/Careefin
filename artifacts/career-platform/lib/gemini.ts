@@ -217,6 +217,142 @@ export async function generateQuestion(ctx: InterviewContext): Promise<string> {
 }
 
 // ─────────────────────────────────────────────────────────────
+// MCQ QUESTION GENERATION
+// ─────────────────────────────────────────────────────────────
+
+export interface MCQOption {
+  id: string;
+  text: string;
+}
+
+export interface MCQQuestion {
+  questionText: string;
+  options: MCQOption[];
+  selectionMode: "single" | "multiple";
+}
+
+function buildMCQPrompt(ctx: InterviewContext): string {
+  const { stage, stream, subjects, graduationDegree, history, questionNo, language } = ctx;
+
+  let profile = `Academic stage: ${stageLabel(stage)}`;
+  if (stream) profile += `\nStream: ${stream}`;
+  if (subjects && subjects.length > 0) profile += `\nSubjects: ${subjects.join(", ")}`;
+  if (graduationDegree) profile += `\nDegree: ${graduationDegree}`;
+
+  let historyBlock = "";
+  if (history.length > 0) {
+    historyBlock = "\n\nCONVERSATION SO FAR:\n";
+    history.forEach((qa, i) => {
+      historyBlock += `Q${i + 1}: ${qa.question}\nA${i + 1}: ${qa.answer}\n\n`;
+    });
+  }
+
+  const areaIndex = (questionNo - 1) % PROFILE_AREAS.length;
+  const suggestedArea = PROFILE_AREAS[areaIndex];
+
+  let taskInstruction: string;
+  if (questionNo === 1) {
+    taskInstruction = `Opening question — make it warm and easy. Tie it to their academic background. Do NOT say "tell me about yourself."`;
+  } else if (questionNo === TOTAL_QUESTIONS) {
+    taskInstruction = `Final question — ask something simple and forward-looking about what life they hope for in the future.`;
+  } else {
+    taskInstruction = `Ask about: "${suggestedArea}". If this area was already covered in history, pick the nearest uncovered area. Ask the simplest, most direct version.`;
+  }
+
+  const langRule = languageInstruction(language);
+
+  return `You are conducting a friendly career discovery chat with an Indian student.
+Generate the next question as a short, friendly MCQ.
+
+STUDENT PROFILE:
+${profile}
+${historyBlock}
+${langRule}
+
+YOUR STYLE:
+- Sound like a curious friend, not a counsellor or examiner
+- Keep the question SHORT — max 2 short sentences
+- Use everyday words only
+- Do NOT start with filler like "That's great", "Interesting", "Bahut achha"
+- Do NOT repeat any question already asked
+
+WHAT TO ASK NOW:
+${taskInstruction}
+
+OPTION RULES:
+- Generate between 2 and 6 options depending on what makes sense for this question
+- Each option must be SHORT — ideally 2 to 7 words, max 10 words
+- Options must be clearly distinct from each other
+- No overlapping or redundant options
+- If the question asks about a preference where only one can truly apply, use "single"
+- If the question asks about something where multiple things can apply at once (e.g. interests, subjects, strengths), use "multiple"
+- Use option ids: "a", "b", "c", "d", "e", "f"
+
+OUTPUT: Return ONLY a JSON object, no markdown, no explanation:
+{
+  "questionText": "short friendly question here",
+  "options": [
+    {"id": "a", "text": "option text"},
+    {"id": "b", "text": "option text"}
+  ],
+  "selectionMode": "single" or "multiple"
+}`;
+}
+
+function validateMCQ(parsed: unknown): MCQQuestion {
+  if (!parsed || typeof parsed !== "object") throw new Error("MCQ: not an object");
+  const p = parsed as Record<string, unknown>;
+
+  if (typeof p.questionText !== "string" || p.questionText.trim().length < 5)
+    throw new Error("MCQ: missing questionText");
+
+  if (!Array.isArray(p.options) || p.options.length < 2 || p.options.length > 6)
+    throw new Error("MCQ: options must be 2-6");
+
+  for (const opt of p.options) {
+    if (!opt || typeof opt !== "object") throw new Error("MCQ: invalid option");
+    const o = opt as Record<string, unknown>;
+    if (typeof o.id !== "string" || typeof o.text !== "string" || o.text.trim().length === 0)
+      throw new Error("MCQ: option missing id or text");
+  }
+
+  if (p.selectionMode !== "single" && p.selectionMode !== "multiple")
+    throw new Error("MCQ: invalid selectionMode");
+
+  return {
+    questionText: (p.questionText as string).trim(),
+    options: (p.options as Array<{ id: string; text: string }>).map((o) => ({
+      id: o.id,
+      text: o.text.trim(),
+    })),
+    selectionMode: p.selectionMode as "single" | "multiple",
+  };
+}
+
+export async function generateMCQQuestion(ctx: InterviewContext): Promise<MCQQuestion> {
+  const prompt = buildMCQPrompt(ctx);
+  const MAX_ATTEMPTS = 3;
+
+  for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
+    try {
+      const raw = await callAI(prompt, { json: true, maxTokens: 800 });
+      const cleaned = raw
+        .replace(/^```(?:json)?\s*/i, "")
+        .replace(/```\s*$/, "")
+        .trim();
+      const parsed = JSON.parse(cleaned);
+      return validateMCQ(parsed);
+    } catch (err) {
+      if (isQuotaError(err)) throw new QuotaExceededError();
+      if (attempt === MAX_ATTEMPTS - 1) throw err;
+      await new Promise((r) => setTimeout(r, 1000 * Math.pow(2, attempt)));
+    }
+  }
+
+  throw new QuotaExceededError();
+}
+
+// ─────────────────────────────────────────────────────────────
 // STUDENT PROFILE GENERATION
 // ─────────────────────────────────────────────────────────────
 

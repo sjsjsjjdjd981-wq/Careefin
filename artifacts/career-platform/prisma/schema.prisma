@@ -79,14 +79,17 @@ model InterviewSession {
 }
 
 model InterviewQuestion {
-  id           String           @id @default(cuid())
-  sessionId    String
-  session      InterviewSession @relation(fields: [sessionId], references: [id])
-  questionNo   Int
-  questionText String
-  answerText   String?
-  askedAt      DateTime         @default(now())
-  answeredAt   DateTime?
+  id                String           @id @default(cuid())
+  sessionId         String
+  session           InterviewSession @relation(fields: [sessionId], references: [id])
+  questionNo        Int
+  questionText      String
+  options           Json?            // [{id: string, text: string}]
+  selectionMode     String?          // "single" | "multiple"
+  selectedOptionIds String[]
+  answerText        String?          // human-readable answer (derived from selected options)
+  askedAt           DateTime         @default(now())
+  answeredAt        DateTime?
 }
 
 // ─────────────────────────────────────────────────────────────
