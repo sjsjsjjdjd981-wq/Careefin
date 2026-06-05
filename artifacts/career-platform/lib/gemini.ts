@@ -335,7 +335,7 @@ export async function generateMCQQuestion(ctx: InterviewContext): Promise<MCQQue
 
   for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
     try {
-      const raw = await callAI(prompt, { json: true, maxTokens: 800 });
+      const raw = await callAI(prompt, { json: true, maxTokens: 2048 });
       const cleaned = raw
         .replace(/^```(?:json)?\s*/i, "")
         .replace(/```\s*$/, "")
