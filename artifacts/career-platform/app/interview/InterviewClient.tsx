@@ -2,25 +2,47 @@
 
 import { useEffect, useRef, useState, useCallback } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
-import type { InterviewLanguage, MCQOption } from "@/lib/gemini";
+import type { InterviewLanguage } from "@/lib/gemini";
 
 const TOTAL_QUESTIONS = 15;
-const OTHER_ID = "other";
 
 interface Question {
   id: string;
   questionNo: number;
   questionText: string;
   answerText: string | null;
-  options: MCQOption[] | null;
 }
 
 type Phase = "loading" | "lang_select" | "starting" | "active" | "submitting" | "retrying" | "completed" | "error";
 
-const LANG_OPTIONS: { id: InterviewLanguage; label: string; flag: string; desc: string; example: string }[] = [
-  { id: "english", label: "English", flag: "🇬🇧", desc: "Clear, simple English", example: "\"What kind of problems genuinely excite you?\"" },
-  { id: "hindi", label: "हिंदी", flag: "🇮🇳", desc: "शुद्ध हिंदी में", example: "\"आपको किस तरह की चीज़ें सबसे ज़्यादा पसंद हैं?\"" },
-  { id: "hinglish", label: "Hinglish", flag: "💬", desc: "Hindi + English mix", example: "\"Aapko kaunsi cheezein genuinely interesting lagti hain?\"" },
+const LANG_OPTIONS: {
+  id: InterviewLanguage;
+  label: string;
+  flag: string;
+  desc: string;
+  example: string;
+}[] = [
+  {
+    id: "english",
+    label: "English",
+    flag: "🇬🇧",
+    desc: "Clear, simple English",
+    example: "\"What kind of problems genuinely excite you — things you could spend hours on without getting bored?\"",
+  },
+  {
+    id: "hindi",
+    label: "हिंदी",
+    flag: "🇮🇳",
+    desc: "शुद्ध हिंदी में",
+    example: "\"आपको किस तरह की समस्याएं सुलझाना पसंद है — जिनमें आप घंटों बिना थके लगे रह सकते हैं?\"",
+  },
+  {
+    id: "hinglish",
+    label: "Hinglish",
+    flag: "💬",
+    desc: "Hindi + English mix — jaise hum baat karte hain",
+    example: "\"Bhai, kaunsi problems hain jo tujhe genuinely excite karti hain — jisme tu ghanton bina bore hue laga reh sake?\"",
+  },
 ];
 
 export default function InterviewClient() {
@@ -32,33 +54,37 @@ export default function InterviewClient() {
   const [selectedLang, setSelectedLang] = useState<InterviewLanguage>("english");
   const [currentQuestion, setCurrentQuestion] = useState<Question | null>(null);
   const [answeredCount, setAnsweredCount] = useState(0);
-
-  // Selection state
-  const [isMultiple, setIsMultiple] = useState(false);
-  const [selectedIds, setSelectedIds] = useState<string[]>([]);
-  const [otherText, setOtherText] = useState("");
-
+  const [answer, setAnswer] = useState("");
   const [errorMsg, setErrorMsg] = useState("");
   const [retryCountdown, setRetryCountdown] = useState(0);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const lastAnswerRef = useRef<string>("");
   const retryTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
-  const otherInputRef = useRef<HTMLTextAreaElement>(null);
 
-  useEffect(() => () => { if (retryTimerRef.current) clearInterval(retryTimerRef.current); }, []);
+  useEffect(() => {
+    return () => { if (retryTimerRef.current) clearInterval(retryTimerRef.current); };
+  }, []);
 
   useEffect(() => {
     const fromUrl = searchParams.get("session");
-    if (fromUrl) { setSessionId(fromUrl); } else { resolveActiveSession(); }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+    if (fromUrl) {
+      setSessionId(fromUrl);
+    } else {
+      resolveActiveSession();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  useEffect(() => { if (sessionId) loadSession(sessionId); }, [sessionId]);
-
-  // Auto-focus "Other" input when selected
   useEffect(() => {
-    if (selectedIds.includes(OTHER_ID)) {
-      setTimeout(() => otherInputRef.current?.focus(), 80);
+    if (sessionId) loadSession(sessionId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sessionId]);
+
+  useEffect(() => {
+    if (phase === "active" && textareaRef.current) {
+      textareaRef.current.focus();
     }
-  }, [selectedIds]);
+  }, [phase, currentQuestion?.id]);
 
   async function resolveActiveSession() {
     try {
@@ -89,10 +115,11 @@ export default function InterviewClient() {
       setAnsweredCount(data.answeredCount);
 
       if (data.currentQuestion) {
+        // Resuming — skip language select
         setCurrentQuestion(data.currentQuestion);
-        resetSelection();
         setPhase("active");
       } else if (data.questions.length === 0) {
+        // Fresh session — show language selection
         setPhase("lang_select");
       } else {
         setPhase("completed");
@@ -101,12 +128,6 @@ export default function InterviewClient() {
       setErrorMsg("Something went wrong loading your interview. Please refresh.");
       setPhase("error");
     }
-  }
-
-  function resetSelection() {
-    setSelectedIds([]);
-    setOtherText("");
-    setIsMultiple(false);
   }
 
   async function handleStartInterview() {
@@ -121,7 +142,6 @@ export default function InterviewClient() {
       if (!res.ok) throw new Error();
       const data = await res.json();
       setCurrentQuestion(data.question);
-      resetSelection();
       setAnsweredCount(0);
       setPhase("active");
     } catch {
@@ -130,8 +150,8 @@ export default function InterviewClient() {
     }
   }
 
-  const applyAnswerResponse = useCallback((data: { completed?: boolean; question?: Question }) => {
-    resetSelection();
+  const applyAnswerResponse = useCallback((data: { completed?: boolean; question?: Question; alreadyDone?: boolean }) => {
+    setAnswer("");
     if (data.completed) {
       setAnsweredCount(TOTAL_QUESTIONS);
       setPhase("completed");
@@ -140,60 +160,75 @@ export default function InterviewClient() {
       setAnsweredCount((n) => n + 1);
       setPhase("active");
     }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  function buildPayload() {
-    return {
-      selectedOptionIds: selectedIds,
-      options: [...(currentQuestion?.options ?? []), { id: OTHER_ID, text: "Other" }],
-      multipleSelectEnabled: isMultiple,
-      otherText: selectedIds.includes(OTHER_ID) ? otherText : "",
-    };
-  }
-
-  const startRetryCountdown = useCallback((payload: ReturnType<typeof buildPayload>, seconds = 55) => {
+  const startRetryCountdown = useCallback((savedAnswer: string, seconds = 55) => {
     if (retryTimerRef.current) clearInterval(retryTimerRef.current);
     setRetryCountdown(seconds);
     setPhase("retrying");
 
     retryTimerRef.current = setInterval(() => {
       setRetryCountdown((prev) => {
-        if (prev <= 1) { clearInterval(retryTimerRef.current!); retryTimerRef.current = null; setPhase("submitting"); return 0; }
+        if (prev <= 1) {
+          clearInterval(retryTimerRef.current!);
+          retryTimerRef.current = null;
+          // Fire retry — read sessionId from closure is stale, use ref workaround via a small async
+          setPhase("submitting");
+          return 0;
+        }
         return prev - 1;
       });
     }, 1000);
 
+    // Schedule the actual retry fetch
     setTimeout(async () => {
       if (!sessionId) return;
       try {
-        const res = await fetch(`/api/interview/${sessionId}/answer`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+        const res = await fetch(`/api/interview/${sessionId}/answer`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ answerText: savedAnswer }),
+        });
         const data = await res.json().catch(() => ({}));
-        if (!res.ok) { if (data.error === "quota_exceeded") { startRetryCountdown(payload, 55); return; } throw new Error(); }
+        if (!res.ok) {
+          if (data.error === "quota_exceeded") {
+            startRetryCountdown(savedAnswer, 55);
+            return;
+          }
+          throw new Error();
+        }
         applyAnswerResponse(data);
-      } catch { setErrorMsg("Something went wrong. Please refresh and try again."); setPhase("error"); }
+      } catch {
+        setErrorMsg("Something went wrong. Please refresh and try again.");
+        setPhase("error");
+      }
     }, seconds * 1000);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sessionId, applyAnswerResponse]);
 
   async function handleSubmit() {
-    if (!canSubmit) return;
+    if (!answer.trim() || !currentQuestion || !sessionId) return;
     setErrorMsg("");
     setPhase("submitting");
-
-    const payload = buildPayload();
+    const trimmed = answer.trim();
+    lastAnswerRef.current = trimmed;
 
     try {
       const res = await fetch(`/api/interview/${sessionId}/answer`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
+        body: JSON.stringify({ answerText: trimmed }),
       });
       const data = await res.json().catch(() => ({}));
+
       if (!res.ok) {
-        if (data.error === "quota_exceeded") { startRetryCountdown(payload); return; }
+        if (data.error === "quota_exceeded") {
+          // Answer was saved server-side — wait and retry next question generation
+          startRetryCountdown(trimmed);
+          return;
+        }
         throw new Error();
       }
+
       applyAnswerResponse(data);
     } catch {
       setErrorMsg("Failed to save your answer. Please try again.");
@@ -201,35 +236,12 @@ export default function InterviewClient() {
     }
   }
 
-  function toggleOption(id: string) {
-    setSelectedIds((prev) => {
-      if (isMultiple) {
-        return prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id];
-      } else {
-        // Single mode: clicking same item deselects; clicking new item switches
-        return prev[0] === id ? [] : [id];
-      }
-    });
-    if (id !== OTHER_ID) setOtherText("");
+  function handleKeyDown(e: React.KeyboardEvent<HTMLTextAreaElement>) {
+    if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+      e.preventDefault();
+      handleSubmit();
+    }
   }
-
-  function handleToggleMultiple() {
-    setIsMultiple((v) => {
-      if (v) {
-        // Switching to single — keep only first selected
-        setSelectedIds((prev) => (prev.length > 0 ? [prev[0]] : []));
-      }
-      return !v;
-    });
-  }
-
-  const options = (currentQuestion?.options ?? []) as MCQOption[];
-  const allOptions: MCQOption[] = [...options, { id: OTHER_ID, text: "Other" }];
-  const otherSelected = selectedIds.includes(OTHER_ID);
-  const canSubmit =
-    phase === "active" &&
-    selectedIds.length > 0 &&
-    (!otherSelected || otherText.trim().length > 0);
 
   const progress = Math.round((answeredCount / TOTAL_QUESTIONS) * 100);
   const questionLabel = currentQuestion ? currentQuestion.questionNo : answeredCount + 1;
@@ -240,11 +252,17 @@ export default function InterviewClient() {
       <main style={s.root}>
         <div style={{ ...s.card, textAlign: "center", maxWidth: 480 }}>
           <div style={s.completionIcon}>
-            <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M20 6L9 17l-5-5" /></svg>
+            <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M20 6L9 17l-5-5" />
+            </svg>
           </div>
           <h1 style={s.completionTitle}>Interview complete!</h1>
-          <p style={s.completionSub}>You answered all {TOTAL_QUESTIONS} questions. We&apos;ve saved everything and will build your personalised career profile.</p>
-          <button onClick={() => router.push("/dashboard")} style={s.primaryBtn}>Continue to Dashboard</button>
+          <p style={s.completionSub}>
+            You answered all {TOTAL_QUESTIONS} questions. We&apos;ve saved everything and will use it to build your personalised career profile.
+          </p>
+          <button onClick={() => router.push("/dashboard")} style={s.primaryBtn}>
+            Continue to Dashboard
+          </button>
         </div>
         <style>{css}</style>
       </main>
@@ -259,20 +277,31 @@ export default function InterviewClient() {
           <p style={{ color: "#ef4444", fontSize: 15, marginBottom: 20 }}>{errorMsg}</p>
           <button onClick={() => window.location.reload()} style={s.primaryBtn}>Refresh</button>
         </div>
-        <style>{css}</style>
       </main>
     );
   }
 
-  // ── Retry countdown ───────────────────────────────────────────────────────
+  // ── Quota retry waiting ───────────────────────────────────────────────────
   if (phase === "retrying") {
     return (
       <main style={s.root}>
         <div style={{ ...s.card, textAlign: "center", maxWidth: 480 }}>
-          <div style={{ ...s.spinnerWrap, marginBottom: 20 }}><div style={s.spinner} /></div>
-          <h2 style={{ fontSize: 18, fontWeight: 700, color: "#0f172a", marginBottom: 10 }}>AI is busy right now</h2>
-          <p style={{ fontSize: 14, color: "#64748b", lineHeight: 1.6, marginBottom: 20 }}>Your answer has been saved. The next question is being generated.</p>
-          <div style={{ fontSize: 48, fontWeight: 800, color: "#4f46e5", letterSpacing: "-2px", marginBottom: 8, fontVariantNumeric: "tabular-nums" }}>{retryCountdown}</div>
+          <div style={{ ...s.spinnerWrap, marginBottom: 20 }}>
+            <div style={s.spinner} />
+          </div>
+          <h2 style={{ fontSize: 18, fontWeight: 700, color: "#0f172a", marginBottom: 10 }}>
+            AI is busy right now
+          </h2>
+          <p style={{ fontSize: 14, color: "#64748b", lineHeight: 1.6, marginBottom: 20 }}>
+            Your answer has been saved. The AI will generate your next question shortly.
+          </p>
+          <div style={{
+            fontSize: 48, fontWeight: 800, color: "#4f46e5",
+            fontVariantNumeric: "tabular-nums", marginBottom: 8,
+            letterSpacing: "-2px",
+          }}>
+            {retryCountdown}
+          </div>
           <p style={{ fontSize: 13, color: "#94a3b8" }}>Retrying automatically…</p>
         </div>
         <style>{css}</style>
@@ -280,13 +309,15 @@ export default function InterviewClient() {
     );
   }
 
-  // ── Loading / Starting ────────────────────────────────────────────────────
+  // ── Loading ───────────────────────────────────────────────────────────────
   if (phase === "loading" || phase === "starting") {
     return (
       <main style={s.root}>
         <div style={{ ...s.card, textAlign: "center", maxWidth: 420 }}>
           <div style={s.spinnerWrap}><div style={s.spinner} /></div>
-          <p style={s.loadingText}>{phase === "starting" ? "Generating your first question…" : "Loading your interview…"}</p>
+          <p style={s.loadingText}>
+            {phase === "starting" ? "Generating your first question…" : "Loading your interview…"}
+          </p>
           <p style={s.loadingSubtext}>The AI is personalising your session.</p>
         </div>
         <style>{css}</style>
@@ -298,36 +329,89 @@ export default function InterviewClient() {
   if (phase === "lang_select") {
     return (
       <main style={s.root}>
-        <div style={{ ...s.card, maxWidth: 520 }}>
-          <div style={s.aiBadge}><span style={s.aiDot} /><span style={s.aiBadgeText}>AI Interview</span></div>
+        <div style={{ ...s.card, maxWidth: 540 }}>
+          {/* Header */}
+          <div style={s.aiBadge}>
+            <span style={s.aiDot} />
+            <span style={s.aiBadgeText}>AI Interview</span>
+          </div>
           <h2 style={s.langTitle}>Choose your interview language</h2>
-          <p style={s.langSubtitle}>The AI will ask questions in your chosen language. You can answer in any language.</p>
+          <p style={s.langSubtitle}>
+            The AI will ask all questions in your chosen language.
+            You can answer in any language — that&apos;s totally fine.
+          </p>
 
-          <div style={{ display: "flex", flexDirection: "column", gap: 10, margin: "22px 0" }}>
+          {/* Language cards */}
+          <div style={{ display: "flex", flexDirection: "column", gap: 12, margin: "24px 0" }}>
             {LANG_OPTIONS.map((opt) => {
-              const sel = selectedLang === opt.id;
+              const selected = selectedLang === opt.id;
               return (
-                <button key={opt.id} onClick={() => setSelectedLang(opt.id)} style={{ display: "flex", flexDirection: "column", gap: 8, padding: "14px 16px", borderRadius: 14, border: `2px solid ${sel ? "#4f46e5" : "#e2e8f0"}`, background: sel ? "#eef2ff" : "#fafafa", cursor: "pointer", textAlign: "left", transition: "all 0.15s", boxShadow: sel ? "0 0 0 4px rgba(79,70,229,0.08)" : "none", width: "100%" }}>
+                <button
+                  key={opt.id}
+                  onClick={() => setSelectedLang(opt.id)}
+                  style={{
+                    display: "flex",
+                    flexDirection: "column",
+                    alignItems: "flex-start",
+                    gap: 8,
+                    padding: "16px 18px",
+                    borderRadius: 14,
+                    border: `2px solid ${selected ? "#4f46e5" : "#e2e8f0"}`,
+                    background: selected ? "#eef2ff" : "#fafafa",
+                    cursor: "pointer",
+                    textAlign: "left",
+                    transition: "all 0.15s ease",
+                    boxShadow: selected ? "0 0 0 4px rgba(79,70,229,0.08)" : "none",
+                    width: "100%",
+                  }}
+                >
+                  {/* Top row */}
                   <div style={{ display: "flex", alignItems: "center", gap: 10, width: "100%" }}>
-                    <span style={{ fontSize: 20 }}>{opt.flag}</span>
+                    <span style={{ fontSize: 22 }}>{opt.flag}</span>
                     <div style={{ flex: 1 }}>
-                      <p style={{ fontSize: 15, fontWeight: 700, color: sel ? "#312e81" : "#0f172a", marginBottom: 1 }}>{opt.label}</p>
-                      <p style={{ fontSize: 12, color: sel ? "#6366f1" : "#94a3b8" }}>{opt.desc}</p>
+                      <p style={{ fontSize: 15, fontWeight: 700, color: selected ? "#312e81" : "#0f172a", marginBottom: 1 }}>
+                        {opt.label}
+                      </p>
+                      <p style={{ fontSize: 12, color: selected ? "#6366f1" : "#94a3b8" }}>{opt.desc}</p>
                     </div>
-                    <div style={{ width: 20, height: 20, borderRadius: "50%", border: `2px solid ${sel ? "#4f46e5" : "#cbd5e1"}`, background: sel ? "#4f46e5" : "transparent", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
-                      {sel && <svg width="10" height="10" viewBox="0 0 12 12" fill="none"><path d="M2 6l3 3 5-5" stroke="#fff" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>}
+                    <div style={{
+                      width: 20, height: 20, borderRadius: "50%",
+                      border: `2px solid ${selected ? "#4f46e5" : "#cbd5e1"}`,
+                      background: selected ? "#4f46e5" : "transparent",
+                      display: "flex", alignItems: "center", justifyContent: "center",
+                      flexShrink: 0,
+                    }}>
+                      {selected && (
+                        <svg width="10" height="10" viewBox="0 0 12 12" fill="none">
+                          <path d="M2 6l3 3 5-5" stroke="#fff" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+                        </svg>
+                      )}
                     </div>
                   </div>
-                  <div style={{ background: sel ? "rgba(79,70,229,0.07)" : "#f1f5f9", borderRadius: 8, padding: "8px 12px", width: "100%", boxSizing: "border-box" }}>
-                    <p style={{ fontSize: 11, fontWeight: 600, color: sel ? "#4f46e5" : "#94a3b8", textTransform: "uppercase", letterSpacing: "0.4px", marginBottom: 3 }}>Example question</p>
-                    <p style={{ fontSize: 13, color: sel ? "#3730a3" : "#64748b", lineHeight: 1.5, fontStyle: "italic" }}>{opt.example}</p>
+
+                  {/* Example */}
+                  <div style={{
+                    background: selected ? "rgba(79,70,229,0.07)" : "#f1f5f9",
+                    borderRadius: 8,
+                    padding: "10px 12px",
+                    width: "100%",
+                    boxSizing: "border-box",
+                  }}>
+                    <p style={{ fontSize: 11, fontWeight: 600, color: selected ? "#4f46e5" : "#94a3b8", textTransform: "uppercase", letterSpacing: "0.4px", marginBottom: 4 }}>
+                      Example question
+                    </p>
+                    <p style={{ fontSize: 13, color: selected ? "#3730a3" : "#64748b", lineHeight: 1.5, fontStyle: "italic" }}>
+                      {opt.example}
+                    </p>
                   </div>
                 </button>
               );
             })}
           </div>
 
-          <button onClick={handleStartInterview} style={{ ...s.primaryBtn, width: "100%" }}>Start Interview →</button>
+          <button onClick={handleStartInterview} style={{ ...s.primaryBtn, width: "100%" }}>
+            Start Interview →
+          </button>
         </div>
         <style>{css}</style>
       </main>
@@ -339,15 +423,17 @@ export default function InterviewClient() {
     <main style={s.root}>
       {/* Progress */}
       <div style={s.progressWrap}>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
-          <span style={s.progressLabel}>Question {questionLabel} of {TOTAL_QUESTIONS}</span>
-          <span style={{ fontSize: 12, color: "#94a3b8", fontWeight: 500 }}>{progress}%</span>
+        <div style={s.progressTrack}>
+          <div style={{ ...s.progressFill, width: `${progress}%` }} />
         </div>
-        <div style={s.progressTrack}><div style={{ ...s.progressFill, width: `${progress}%` }} /></div>
+        <span style={s.progressLabel}>Question {questionLabel} of {TOTAL_QUESTIONS}</span>
       </div>
 
       <div style={s.card}>
-        <div style={s.aiBadge}><span style={s.aiDot} /><span style={s.aiBadgeText}>AI Interview</span></div>
+        <div style={s.aiBadge}>
+          <span style={s.aiDot} />
+          <span style={s.aiBadgeText}>AI Interview</span>
+        </div>
 
         {phase === "submitting" ? (
           <div style={s.generatingWrap}>
@@ -355,103 +441,42 @@ export default function InterviewClient() {
             <p style={s.generatingText}>Generating next question…</p>
           </div>
         ) : (
-          <>
-            {/* Question text */}
-            <p style={s.questionText}>{currentQuestion?.questionText}</p>
-
-            {/* Multiple-select toggle row */}
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "flex-end", gap: 8, marginBottom: 14 }}>
-              <span style={{ fontSize: 12, fontWeight: 600, color: isMultiple ? "#4f46e5" : "#94a3b8", transition: "color 0.15s" }}>
-                {isMultiple ? "Multiple select ON" : "Multiple select"}
-              </span>
-              <button
-                onClick={handleToggleMultiple}
-                aria-label="Toggle multiple selection"
-                style={{ width: 42, height: 24, borderRadius: 12, background: isMultiple ? "#4f46e5" : "#e2e8f0", border: "none", cursor: "pointer", position: "relative", padding: 0, transition: "background 0.2s ease", flexShrink: 0 }}
-              >
-                <div style={{ width: 18, height: 18, borderRadius: "50%", background: "#fff", position: "absolute", top: 3, left: isMultiple ? 21 : 3, transition: "left 0.2s ease", boxShadow: "0 1px 4px rgba(0,0,0,0.2)" }} />
-              </button>
-            </div>
-
-            {/* Options */}
-            <div style={{ display: "flex", flexDirection: "column", gap: 8, marginBottom: 16 }}>
-              {allOptions.map((opt) => {
-                const sel = selectedIds.includes(opt.id);
-                const isOther = opt.id === OTHER_ID;
-                return (
-                  <div key={opt.id}>
-                    <button
-                      type="button"
-                      onClick={() => toggleOption(opt.id)}
-                      style={{
-                        display: "flex", alignItems: "center", gap: 12,
-                        padding: "13px 16px", borderRadius: 12,
-                        border: `2px solid ${sel ? (isOther ? "#7c3aed" : "#4f46e5") : "#e2e8f0"}`,
-                        background: sel ? (isOther ? "#f5f3ff" : "#eef2ff") : "#fafafa",
-                        cursor: "pointer", textAlign: "left", width: "100%",
-                        transition: "all 0.12s ease",
-                        boxShadow: sel ? `0 0 0 3px rgba(${isOther ? "124,58,237" : "79,70,229"},0.10)` : "none",
-                      }}
-                    >
-                      {/* Indicator — circle for single, square for multiple */}
-                      <div style={{
-                        width: 20, height: 20, flexShrink: 0,
-                        borderRadius: isMultiple ? 5 : "50%",
-                        border: `2px solid ${sel ? (isOther ? "#7c3aed" : "#4f46e5") : "#cbd5e1"}`,
-                        background: sel ? (isOther ? "#7c3aed" : "#4f46e5") : "#fff",
-                        display: "flex", alignItems: "center", justifyContent: "center",
-                        transition: "all 0.12s ease",
-                      }}>
-                        {sel && <svg width="10" height="10" viewBox="0 0 12 12" fill="none"><path d="M2 6l3 3 5-5" stroke="#fff" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" /></svg>}
-                      </div>
-                      <span style={{ fontSize: 14, fontWeight: sel ? 600 : 500, color: sel ? (isOther ? "#5b21b6" : "#3730a3") : "#334155", flex: 1, lineHeight: 1.4 }}>
-                        {opt.text}
-                      </span>
-                      {isOther && (
-                        <span style={{ fontSize: 11, color: "#94a3b8", fontStyle: "italic" }}>type below</span>
-                      )}
-                    </button>
-
-                    {/* "Other" text input — shown inline below the option */}
-                    {isOther && otherSelected && (
-                      <div style={{ marginTop: 6, paddingLeft: 4 }}>
-                        <textarea
-                          ref={otherInputRef}
-                          value={otherText}
-                          onChange={(e) => setOtherText(e.target.value)}
-                          placeholder="Describe your answer…"
-                          rows={2}
-                          style={{
-                            width: "100%", boxSizing: "border-box",
-                            padding: "10px 14px", borderRadius: 10,
-                            border: "2px solid #7c3aed", background: "#faf5ff",
-                            fontSize: 14, color: "#1e1b4b", lineHeight: 1.5,
-                            outline: "none", resize: "vertical", fontFamily: "inherit",
-                          }}
-                        />
-                        {otherText.trim().length === 0 && (
-                          <p style={{ fontSize: 11, color: "#a78bfa", marginTop: 4, marginLeft: 2 }}>
-                            Please describe your answer to continue.
-                          </p>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-
-            {errorMsg && <p style={s.inlineError}>{errorMsg}</p>}
-
-            <button
-              onClick={handleSubmit}
-              disabled={!canSubmit}
-              style={{ ...s.primaryBtn, width: "100%", opacity: canSubmit ? 1 : 0.4, cursor: canSubmit ? "pointer" : "not-allowed" }}
-            >
-              {questionLabel === TOTAL_QUESTIONS ? "Finish Interview" : "Next Question →"}
-            </button>
-          </>
+          <p style={s.questionText}>{currentQuestion?.questionText}</p>
         )}
+
+        <textarea
+          ref={textareaRef}
+          value={answer}
+          onChange={(e) => setAnswer(e.target.value)}
+          onKeyDown={handleKeyDown}
+          placeholder="Type your answer here…"
+          disabled={phase === "submitting"}
+          className="interview-textarea"
+          style={{
+            ...s.textarea,
+            opacity: phase === "submitting" ? 0.5 : 1,
+            cursor: phase === "submitting" ? "not-allowed" : "text",
+          }}
+          rows={5}
+        />
+
+        {errorMsg && <p style={s.inlineError}>{errorMsg}</p>}
+
+        <button
+          onClick={handleSubmit}
+          disabled={phase === "submitting" || !answer.trim()}
+          style={{
+            ...s.primaryBtn,
+            opacity: phase === "submitting" || !answer.trim() ? 0.45 : 1,
+            cursor: phase === "submitting" || !answer.trim() ? "not-allowed" : "pointer",
+            width: "100%",
+            marginTop: 16,
+          }}
+        >
+          {phase === "submitting" ? "Saving…" : questionLabel === TOTAL_QUESTIONS ? "Finish Interview" : "Next Question →"}
+        </button>
+
+        <p style={s.hint}>Tip: <kbd style={s.kbd}>⌘ Enter</kbd> to submit</p>
       </div>
       <style>{css}</style>
     </main>
@@ -459,27 +484,82 @@ export default function InterviewClient() {
 }
 
 const s: Record<string, React.CSSProperties> = {
-  root: { minHeight: "100vh", background: "linear-gradient(160deg, #f0f4ff 0%, #fafafa 55%, #f5f3ff 100%)", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: "24px 16px 48px", fontFamily: "system-ui, -apple-system, sans-serif" },
-  progressWrap: { width: "100%", maxWidth: 560, marginBottom: 20 },
-  progressTrack: { height: 6, background: "#e2e8f0", borderRadius: 99, overflow: "hidden" },
+  root: {
+    minHeight: "100vh",
+    background: "linear-gradient(160deg, #f0f4ff 0%, #fafafa 55%, #f5f3ff 100%)",
+    display: "flex",
+    flexDirection: "column",
+    alignItems: "center",
+    justifyContent: "center",
+    padding: "24px 16px 48px",
+    fontFamily: "system-ui, -apple-system, sans-serif",
+  },
+  progressWrap: { width: "100%", maxWidth: 560, marginBottom: 24 },
+  progressTrack: { height: 6, background: "#e2e8f0", borderRadius: 99, overflow: "hidden", marginBottom: 10 },
   progressFill: { height: "100%", background: "linear-gradient(90deg, #4f46e5, #7c3aed)", borderRadius: 99, transition: "width 0.5s ease" },
-  progressLabel: { fontSize: 13, fontWeight: 500, color: "#64748b" },
-  card: { width: "100%", maxWidth: 560, background: "#ffffff", borderRadius: 20, border: "1px solid #e8ecf4", padding: "26px 22px", boxShadow: "0 4px 24px rgba(0,0,0,0.06)" },
+  progressLabel: { fontSize: 13, fontWeight: 500, color: "#64748b", display: "block", textAlign: "center" },
+  card: {
+    width: "100%",
+    maxWidth: 560,
+    background: "#ffffff",
+    borderRadius: 20,
+    border: "1px solid #e8ecf4",
+    padding: "28px 24px",
+    boxShadow: "0 4px 24px rgba(0,0,0,0.06)",
+  },
   aiBadge: { display: "inline-flex", alignItems: "center", gap: 6, background: "rgba(79,70,229,0.07)", borderRadius: 20, padding: "4px 12px", marginBottom: 18 },
   aiDot: { display: "inline-block", width: 7, height: 7, borderRadius: "50%", background: "#4f46e5", animation: "pulse 1.6s ease-in-out infinite" },
-  aiBadgeText: { fontSize: 11, fontWeight: 600, color: "#4f46e5", letterSpacing: "0.5px", textTransform: "uppercase" as const },
+  aiBadgeText: { fontSize: 11, fontWeight: 600, color: "#4f46e5", letterSpacing: "0.5px", textTransform: "uppercase" },
   langTitle: { fontSize: "clamp(18px, 5vw, 22px)", fontWeight: 700, color: "#0f172a", letterSpacing: "-0.3px", marginBottom: 8 },
   langSubtitle: { fontSize: 14, color: "#64748b", lineHeight: 1.6 },
-  questionText: { fontSize: "clamp(16px, 4vw, 19px)", fontWeight: 600, color: "#0f172a", lineHeight: 1.55, marginBottom: 6, letterSpacing: "-0.1px", wordBreak: "break-word" as const },
-  inlineError: { color: "#ef4444", fontSize: 13, marginBottom: 12 },
-  primaryBtn: { display: "inline-flex", alignItems: "center", justifyContent: "center", padding: "14px 28px", borderRadius: 12, background: "linear-gradient(135deg, #4f46e5, #7c3aed)", color: "#fff", fontSize: 15, fontWeight: 600, border: "none", boxShadow: "0 4px 16px rgba(79,70,229,0.28)", transition: "all 0.15s ease", letterSpacing: "-0.1px" },
+  questionText: {
+    fontSize: "clamp(16px, 4vw, 20px)",
+    fontWeight: 600,
+    color: "#0f172a",
+    lineHeight: 1.6,
+    marginBottom: 24,
+    letterSpacing: "-0.1px",
+    wordBreak: "break-word",
+    whiteSpace: "pre-wrap",
+  },
+  textarea: {
+    width: "100%",
+    borderRadius: 12,
+    border: "1.5px solid #e2e8f0",
+    padding: "14px 16px",
+    fontSize: 15,
+    lineHeight: 1.6,
+    color: "#0f172a",
+    background: "#f8fafc",
+    resize: "vertical",
+    outline: "none",
+    transition: "border-color 0.15s",
+    boxSizing: "border-box",
+    fontFamily: "inherit",
+  },
+  inlineError: { color: "#ef4444", fontSize: 13, marginTop: 8 },
+  primaryBtn: {
+    display: "inline-flex", alignItems: "center", justifyContent: "center",
+    padding: "14px 28px", borderRadius: 12,
+    background: "linear-gradient(135deg, #4f46e5, #7c3aed)",
+    color: "#fff", fontSize: 15, fontWeight: 600, border: "none", cursor: "pointer",
+    boxShadow: "0 4px 16px rgba(79,70,229,0.28)", transition: "all 0.15s ease", letterSpacing: "-0.1px",
+  },
+  hint: { marginTop: 12, fontSize: 12, color: "#94a3b8", textAlign: "center" },
+  kbd: { background: "#f1f5f9", border: "1px solid #e2e8f0", borderRadius: 4, padding: "1px 5px", fontSize: 11, fontFamily: "monospace", color: "#64748b" },
   spinnerWrap: { display: "flex", justifyContent: "center", marginBottom: 20 },
   spinner: { width: 36, height: 36, border: "3px solid #e2e8f0", borderTop: "3px solid #4f46e5", borderRadius: "50%", animation: "spin 0.8s linear infinite" },
-  loadingText: { fontSize: 16, fontWeight: 600, color: "#0f172a", marginBottom: 8, textAlign: "center" as const },
-  loadingSubtext: { fontSize: 14, color: "#64748b", textAlign: "center" as const },
-  generatingWrap: { display: "flex", flexDirection: "column" as const, alignItems: "center", padding: "24px 0", gap: 14 },
+  loadingText: { fontSize: 16, fontWeight: 600, color: "#0f172a", marginBottom: 8, textAlign: "center" },
+  loadingSubtext: { fontSize: 14, color: "#64748b", textAlign: "center" },
+  generatingWrap: { display: "flex", flexDirection: "column", alignItems: "center", padding: "20px 0", gap: 14 },
   generatingText: { fontSize: 15, color: "#64748b", fontWeight: 500 },
-  completionIcon: { display: "inline-flex", alignItems: "center", justifyContent: "center", width: 72, height: 72, borderRadius: "50%", background: "linear-gradient(135deg, #4f46e5, #7c3aed)", marginBottom: 24, boxShadow: "0 12px 32px rgba(79,70,229,0.3)", animation: "popIn 0.4s cubic-bezier(0.34,1.56,0.64,1)" },
+  completionIcon: {
+    display: "inline-flex", alignItems: "center", justifyContent: "center",
+    width: 72, height: 72, borderRadius: "50%",
+    background: "linear-gradient(135deg, #4f46e5, #7c3aed)",
+    marginBottom: 24, boxShadow: "0 12px 32px rgba(79,70,229,0.3)",
+    animation: "popIn 0.4s cubic-bezier(0.34,1.56,0.64,1)",
+  },
   completionTitle: { fontSize: 26, fontWeight: 800, color: "#0f172a", letterSpacing: "-0.5px", marginBottom: 12 },
   completionSub: { fontSize: 15, color: "#64748b", lineHeight: 1.6, marginBottom: 32 },
 };
@@ -488,4 +568,5 @@ const css = `
   @keyframes spin { to { transform: rotate(360deg); } }
   @keyframes pulse { 0%,100% { opacity:1; transform:scale(1); } 50% { opacity:0.45; transform:scale(0.8); } }
   @keyframes popIn { from { transform:scale(0.5); opacity:0; } to { transform:scale(1); opacity:1; } }
+  .interview-textarea:focus { border-color: #4f46e5 !important; background: #fff !important; box-shadow: 0 0 0 3px rgba(79,70,229,0.1); }
 `;

@@ -1,6 +1,3 @@
 {
-  "/api/interactions/explore/route": "app/api/interactions/explore/route.js",
-  "/dashboard/page": "app/dashboard/page.js",
-  "/profile/page": "app/profile/page.js",
-  "/report/page": "app/report/page.js"
+  "/auth/login/page": "app/auth/login/page.js"
 }
