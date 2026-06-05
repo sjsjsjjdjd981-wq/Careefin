@@ -222,8 +222,7 @@ model RecommendationCategory {
 
 // ─────────────────────────────────────────────────────────────
 // CAREER CARD
-// Compact chip-ready breakdown of a single career option.
-// All fields store short, scannable values — no paragraphs.
+// Detailed breakdown of a single career option
 // ─────────────────────────────────────────────────────────────
 
 model CareerCard {
@@ -232,22 +231,26 @@ model CareerCard {
   category   RecommendationCategory @relation(fields: [categoryId], references: [id])
 
   // ── Identity ─────────────────────────────────────────────────
-  careerName    String  // e.g. "Software Engineer"
+  careerName    String  // e.g. "Product Designer"
+  whatItIs      String  // 2–3 sentence plain description
+  whoItSuits    String  // who this career fits best
 
-  // ── Compact practical details ─────────────────────────────────
-  qualification     String  @default("") // e.g. "B.Tech CS" | "12th PCM" | "MBBS"
-  salaryRange       String  // e.g. "₹25K–₹3L+"
-  pathToAchieve     String  // e.g. "12th PCM → JEE → B.Tech CS"
-  competitionLevel  String  // "Low" | "Moderate" | "High" | "Very High"
-  requiredSkills    String[] // e.g. ["Coding", "Logic", "Debugging"] — max 5, 1-3 words each
-  growthScope       String  // "Low" | "Moderate" | "High"
-  workLifeBalance   String  // "Low" | "Medium" | "High"
-  jobSecurity       String  // "Low" | "Medium" | "High"
-  preparationCost   String  // e.g. "₹2L–₹15L" or "Low" | "Medium" | "High"
-  timeInvestment    String  // e.g. "4 Years" | "6 Months"
-  workEnvironment   String  // e.g. "Office • Hybrid" | "Remote" | "Field"
-  aiAutomationImpact String // "Low Risk" | "Medium Risk" | "High Risk" | "Supportive"
-  backupOptions     String[] // e.g. ["Data Analyst", "Lecturer"] — max 3
+  // ── Day-to-day ───────────────────────────────────────────────
+  dailyLife     String  // what a typical day looks like
+
+  // ── Practical details ────────────────────────────────────────
+  salaryRange       String  // e.g. "₹4L–₹25L/year depending on experience"
+  pathToAchieve     String  // how to get here from the student's current stage
+  competitionLevel  String  // "low" | "moderate" | "high" | "very high"
+  requiredSkills    String[] // e.g. ["critical thinking", "communication"]
+  growthScope       String  // long-term growth potential description
+  workLifeBalance   String  // e.g. "good", "demanding", "flexible"
+  jobSecurity       String  // e.g. "high", "moderate", "low"
+  preparationCost   String  // e.g. "Low — free resources online", "High — ₹15–30L college fees"
+  timeInvestment    String  // e.g. "3–4 years of study + 1–2 years to establish"
+  workEnvironment   String  // e.g. "office", "remote", "field", "studio", "mixed"
+  aiAutomationImpact String // how AI/automation affects this career
+  backupOptions     String[] // related careers if this doesn't work out
 
   // ── Rating ───────────────────────────────────────────────────
   // 1 (weak fit) to 7 (exceptional fit)

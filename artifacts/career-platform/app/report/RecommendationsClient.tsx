@@ -3,12 +3,14 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 
-// ── Types ─────────────────────────────────────────────────────────────────────
+// ── Serializable view types (passed from the server component) ────────────────
 
 export interface CardView {
   id: string;
   careerName: string;
-  qualification: string;
+  whatItIs: string;
+  whoItSuits: string;
+  dailyLife: string;
   salaryRange: string;
   pathToAchieve: string;
   competitionLevel: string;
@@ -45,159 +47,97 @@ export interface InteractionState {
   tags: string[];
 }
 
+const PRIORITY_TAGS = ["Top 1", "Top 2", "Top 3", "Top 4", "Top 5"];
+
 interface Props {
-  status: string;
+  status: string; // PENDING | GENERATING | READY | FAILED
   sections: SectionView[];
   initialInteractions?: Record<string, InteractionState>;
 }
 
 const EMPTY_STATE: InteractionState = { liked: false, explored: false, tags: [] };
-const PRIORITY_TAGS = ["Top 1", "Top 2", "Top 3", "Top 4", "Top 5"];
 
-// ── Text helpers ──────────────────────────────────────────────────────────────
-
-/** Clip a string to maxLen chars, appending "…" if trimmed. */
-function clip(value: string | undefined | null, maxLen: number): string {
-  if (!value) return "";
-  const v = value.trim();
-  return v.length > maxLen ? v.slice(0, maxLen).trimEnd() + "…" : v;
-}
-
-/** Return up to `max` items from an array. */
-function head<T>(arr: T[] | undefined | null, max: number): T[] {
-  if (!arr?.length) return [];
-  return arr.slice(0, max);
-}
-
-// ── Design tokens ─────────────────────────────────────────────────────────────
-
-type CS = { color: string; border: string; bg: string };
-
-const C = {
-  salary:  { color: "#3730a3", border: "#a5b4fc", bg: "#eef2ff" } as CS,
-  path:    { color: "#5b21b6", border: "#c4b5fd", bg: "#f5f3ff" } as CS,
-  skill:   { color: "#1d4ed8", border: "#bfdbfe", bg: "#eff6ff" } as CS,
-  backup:  { color: "#475569", border: "#cbd5e1", bg: "#f1f5f9" } as CS,
-  neutral: { color: "#475569", border: "#cbd5e1", bg: "#f8fafc" } as CS,
-  env:     { color: "#0f766e", border: "#99f6e4", bg: "#f0fdfa" } as CS,
-  high:    { color: "#15803d", border: "#86efac", bg: "#f0fdf4" } as CS,
-  medium:  { color: "#b45309", border: "#fcd34d", bg: "#fffbeb" } as CS,
-  low:     { color: "#b91c1c", border: "#fca5a5", bg: "#fef2f2" } as CS,
-  blue:    { color: "#1d4ed8", border: "#93c5fd", bg: "#eff6ff" } as CS,
-} as const;
-
-function levelCS(value: string, goodIsHigh = true): CS {
-  const v = value.toLowerCase().trim();
-  if (v.startsWith("very high") || v.startsWith("very")) return goodIsHigh ? C.high : C.low;
-  if (v.startsWith("high"))   return goodIsHigh ? C.high : C.low;
-  if (v.startsWith("medium") || v.startsWith("moderate") || v.startsWith("med")) return C.medium;
-  if (v.startsWith("low"))    return goodIsHigh ? C.low : C.high;
-  return C.neutral;
-}
-
-function competitionCS(value: string): CS {
-  const v = value.toLowerCase();
-  if (v.includes("very high") || v.includes("very")) return C.low;
-  if (v.includes("high"))   return { color: "#c2410c", border: "#fed7aa", bg: "#fff7ed" };
-  if (v.includes("low"))    return C.high;
-  return C.medium;
-}
-
-function aiCS(value: string): CS {
-  const v = value.toLowerCase();
-  if (v.includes("low risk") || v.includes("support")) return C.high;
-  if (v.includes("high risk")) return C.low;
-  if (v.includes("medium risk")) return C.medium;
-  return C.blue;
-}
-
-// ── Micro components ──────────────────────────────────────────────────────────
-
-/** Bordered chip with ellipsis-safe text. */
-function Chip({ text, s, wrap = false }: { text: string; s: CS; wrap?: boolean }) {
-  return (
-    <span style={{
-      display: "inline-block",
-      fontSize: 11,
-      fontWeight: 500,
-      color: s.color,
-      background: s.bg,
-      border: `1.5px solid ${s.border}`,
-      borderRadius: 7,
-      padding: "3px 8px",
-      lineHeight: 1.4,
-      maxWidth: wrap ? "100%" : 200,
-      overflow: "hidden",
-      textOverflow: "ellipsis",
-      whiteSpace: wrap ? "normal" : ("nowrap" as const),
-      wordBreak: wrap ? ("break-word" as const) : "normal",
-      boxSizing: "border-box" as const,
-      flexShrink: 0,
-    }}>
-      {text}
-    </span>
-  );
-}
-
-/** Compact labeled row: label above, chips below. */
-function Row({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <div style={{ display: "flex", flexDirection: "column" as const, gap: 4 }}>
-      <span style={{ fontSize: 9, fontWeight: 700, color: "#94a3b8", textTransform: "uppercase" as const, letterSpacing: "0.5px" }}>{label}</span>
-      <div style={{ display: "flex", flexWrap: "wrap" as const, gap: 4, minWidth: 0 }}>
-        {children}
-      </div>
-    </div>
-  );
-}
-
-/** Single stat cell: label + one chip stacked. */
-function Stat({ label, value, s }: { label: string; value: string; s: CS }) {
-  if (!value) return null;
-  return (
-    <div style={{ display: "flex", flexDirection: "column" as const, gap: 3 }}>
-      <span style={{ fontSize: 9, fontWeight: 700, color: "#94a3b8", textTransform: "uppercase" as const, letterSpacing: "0.4px" }}>{label}</span>
-      <span style={{
-        display: "inline-block", fontSize: 11, fontWeight: 600,
-        color: s.color, background: s.bg,
-        border: `1.5px solid ${s.border}`,
-        borderRadius: 7, padding: "2px 7px", lineHeight: 1.4,
-        overflow: "hidden", textOverflow: "ellipsis",
-        whiteSpace: "nowrap" as const, maxWidth: 110,
-      }}>
-        {clip(value, 20)}
-      </span>
-    </div>
-  );
-}
+// ── Small UI helpers ──────────────────────────────────────────────────────────
 
 function Stars({ rating }: { rating: number }) {
   const r = Math.max(0, Math.min(7, rating));
   return (
-    <span style={{ display: "inline-flex", alignItems: "center", gap: 2 }}>
+    <span style={{ display: "inline-flex", alignItems: "center", gap: "2px" }} aria-label={`${r} out of 7`}>
       {Array.from({ length: 7 }).map((_, i) => (
-        <svg key={i} width="10" height="10" viewBox="0 0 24 24" fill={i < r ? "#f59e0b" : "#e2e8f0"} stroke="none">
+        <svg
+          key={i}
+          width="13"
+          height="13"
+          viewBox="0 0 24 24"
+          fill={i < r ? "#f59e0b" : "#e2e8f0"}
+          stroke="none"
+        >
           <path d="M12 2l2.9 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l7.1-1.01L12 2z" />
         </svg>
       ))}
-      <span style={{ fontSize: 10, fontWeight: 700, color: "#b45309", marginLeft: 3 }}>{r}/7</span>
+      <span style={{ fontSize: "12px", fontWeight: 700, color: "#b45309", marginLeft: "4px" }}>{r}/7</span>
     </span>
+  );
+}
+
+function competitionColor(level: string): { color: string; bg: string } {
+  const l = level.toLowerCase();
+  if (l.includes("very")) return { color: "#b91c1c", bg: "#fef2f2" };
+  if (l.includes("high")) return { color: "#c2410c", bg: "#fff7ed" };
+  if (l.includes("low")) return { color: "#166534", bg: "#f0fdf4" };
+  return { color: "#b45309", bg: "#fffbeb" }; // moderate
+}
+
+function Stat({ label, value }: { label: string; value: string }) {
+  if (!value) return null;
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: "3px" }}>
+      <span style={{ fontSize: "10px", fontWeight: 600, color: "#94a3b8", textTransform: "uppercase", letterSpacing: "0.4px" }}>
+        {label}
+      </span>
+      <span style={{ fontSize: "13px", color: "#334155", lineHeight: 1.45 }}>{value}</span>
+    </div>
+  );
+}
+
+function Block({ label, value }: { label: string; value: string }) {
+  if (!value) return null;
+  return (
+    <div>
+      <p style={{ fontSize: "10px", fontWeight: 600, color: "#94a3b8", textTransform: "uppercase", letterSpacing: "0.4px", marginBottom: "4px" }}>
+        {label}
+      </p>
+      <p style={{ fontSize: "13px", color: "#334155", lineHeight: 1.55 }}>{value}</p>
+    </div>
+  );
+}
+
+function Pills({ items, color, bg }: { items: string[]; color: string; bg: string }) {
+  if (!items?.length) return null;
+  return (
+    <div style={{ display: "flex", flexWrap: "wrap", gap: "5px" }}>
+      {items.map((t, i) => (
+        <span key={i} style={{ fontSize: "12px", color, background: bg, padding: "3px 9px", borderRadius: "20px" }}>
+          {t}
+        </span>
+      ))}
+    </div>
   );
 }
 
 function HeartIcon({ filled }: { filled: boolean }) {
   return (
-    <svg width="15" height="15" viewBox="0 0 24 24" fill={filled ? "#e11d48" : "none"} stroke={filled ? "#e11d48" : "#94a3b8"} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <svg
+      width="18"
+      height="18"
+      viewBox="0 0 24 24"
+      fill={filled ? "#e11d48" : "none"}
+      stroke={filled ? "#e11d48" : "#94a3b8"}
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
       <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 1 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z" />
-    </svg>
-  );
-}
-
-function ChevronIcon({ open }: { open: boolean }) {
-  return (
-    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke={open ? "#4f46e5" : "#94a3b8"} strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"
-      style={{ transform: open ? "rotate(180deg)" : "none", transition: "transform 0.18s", flexShrink: 0 }}>
-      <path d="M6 9l6 6 6-6" />
     </svg>
   );
 }
@@ -210,11 +150,17 @@ interface CardHandlers {
   onToggleTag: (cardId: string, careerName: string, tag: string) => void;
 }
 
-function CareerCardItem({ card, state, handlers }: { card: CardView; state: InteractionState; handlers: CardHandlers }) {
+function CareerCardItem({
+  card,
+  state,
+  handlers,
+}: {
+  card: CardView;
+  state: InteractionState;
+  handlers: CardHandlers;
+}) {
   const [open, setOpen] = useState(false);
-
-  const qualification = clip(card.qualification || "", 22);
-  const compCS = competitionCS(card.competitionLevel);
+  const comp = competitionColor(card.competitionLevel);
   const activeTag = PRIORITY_TAGS.find((t) => state.tags.includes(t));
 
   function toggleOpen() {
@@ -224,122 +170,96 @@ function CareerCardItem({ card, state, handlers }: { card: CardView; state: Inte
   }
 
   return (
-    <div style={{
-      background: "#fff",
-      border: `1.5px solid ${open ? "#c7d2fe" : "#e8ecf4"}`,
-      borderRadius: 12,
-      overflow: "hidden",
-      boxSizing: "border-box" as const,
-      width: "100%",
-      boxShadow: open ? "0 2px 12px rgba(79,70,229,0.07)" : "none",
-      transition: "border-color 0.15s, box-shadow 0.15s",
-    }}>
-
-      {/* ── Collapsed header — always visible ────────────────────── */}
-      <div style={{ padding: "11px 12px 10px", boxSizing: "border-box" as const }}>
-
-        {/* Line 1: career name + like + chevron */}
-        <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 7, minWidth: 0 }}>
-          <h4 style={{
-            flex: 1, minWidth: 0,
-            fontSize: 13, fontWeight: 700, color: "#0f172a",
-            overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" as const,
-            lineHeight: 1.3,
-          }}>
-            {card.careerName}
-          </h4>
-
-          {activeTag && (
-            <span style={{ fontSize: 9, fontWeight: 700, color: "#4338ca", background: "#eef2ff", padding: "2px 6px", borderRadius: 20, whiteSpace: "nowrap" as const, flexShrink: 0 }}>
-              ★ {activeTag}
-            </span>
-          )}
-
-          <button
-            type="button"
-            aria-label={state.liked ? "Unlike" : "Like"}
-            onClick={(e) => { e.stopPropagation(); handlers.onToggleLike(card.id); }}
-            style={{ background: state.liked ? "#fff1f2" : "#f8fafc", border: `1px solid ${state.liked ? "#fecdd3" : "#e8ecf4"}`, borderRadius: 7, width: 28, height: 28, display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", flexShrink: 0 }}
-          >
-            <HeartIcon filled={state.liked} />
-          </button>
-
-          <button
-            type="button"
-            aria-label={open ? "Collapse" : "Expand"}
-            onClick={toggleOpen}
-            style={{ background: open ? "#eef2ff" : "#f8fafc", border: `1px solid ${open ? "#c7d2fe" : "#e8ecf4"}`, borderRadius: 7, width: 28, height: 28, display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", flexShrink: 0 }}
-          >
-            <ChevronIcon open={open} />
-          </button>
-        </div>
-
-        {/* Line 2: stars */}
-        <div style={{ marginBottom: 8 }}>
-          <Stars rating={card.recommendationRating} />
-        </div>
-
-        {/* Line 3: 3 key preview chips */}
-        <div style={{ display: "flex", flexWrap: "wrap" as const, gap: 5, minWidth: 0 }}>
-          {card.salaryRange && (
-            <Chip text={clip(card.salaryRange, 18)} s={C.salary} />
-          )}
-          {qualification && (
-            <Chip text={qualification} s={C.path} />
-          )}
-          {card.competitionLevel && (
-            <Chip text={clip(card.competitionLevel, 20)} s={compCS} />
-          )}
-        </div>
-      </div>
-
-      {/* ── Expanded body ─────────────────────────────────────────── */}
-      {open && (
-        <div style={{ borderTop: "1px solid #f0f4ff", padding: "12px 12px 14px", display: "flex", flexDirection: "column" as const, gap: 11, boxSizing: "border-box" as const }}>
-
-          {/* PATH */}
-          {card.pathToAchieve && (
-            <Row label="Path">
-              <Chip text={clip(card.pathToAchieve, 55)} s={C.path} wrap />
-            </Row>
-          )}
-
-          {/* SKILLS — max 5 */}
-          {(card.requiredSkills?.length ?? 0) > 0 && (
-            <Row label="Skills">
-              {head(card.requiredSkills, 5).map((sk, i) => (
-                <Chip key={i} text={clip(sk, 18)} s={C.skill} />
-              ))}
-            </Row>
-          )}
-
-          {/* STATS GRID */}
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(80px, 1fr))", gap: 8, minWidth: 0 }}>
-            {card.growthScope        && <Stat label="Growth"    value={card.growthScope}        s={levelCS(card.growthScope)} />}
-            {card.workLifeBalance    && <Stat label="Balance"   value={card.workLifeBalance}    s={levelCS(card.workLifeBalance)} />}
-            {card.jobSecurity        && <Stat label="Security"  value={card.jobSecurity}        s={levelCS(card.jobSecurity)} />}
-            {card.preparationCost    && <Stat label="Cost"      value={card.preparationCost}    s={C.neutral} />}
-            {card.timeInvestment     && <Stat label="Time"      value={card.timeInvestment}     s={C.neutral} />}
-            {card.workEnvironment    && <Stat label="Env"       value={card.workEnvironment}    s={C.env} />}
-            {card.aiAutomationImpact && <Stat label="AI Risk"   value={card.aiAutomationImpact} s={aiCS(card.aiAutomationImpact)} />}
+    <div style={{ background: "#fff", border: "1px solid #e8ecf4", borderRadius: "14px", overflow: "hidden" }}>
+      {/* Header — always visible */}
+      <div
+        role="button"
+        tabIndex={0}
+        onClick={toggleOpen}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            toggleOpen();
+          }
+        }}
+        style={{
+          cursor: "pointer",
+          padding: "16px 18px",
+          display: "flex",
+          flexDirection: "column",
+          gap: "10px",
+        }}
+      >
+        <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: "12px" }}>
+          <div style={{ display: "flex", flexDirection: "column", gap: "6px", flex: 1, minWidth: 0 }}>
+            <h4 style={{ fontSize: "16px", fontWeight: 600, color: "#0f172a", lineHeight: 1.3 }}>{card.careerName}</h4>
+            <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: "8px" }}>
+              <Stars rating={card.recommendationRating} />
+              {state.explored && (
+                <span style={{ fontSize: "10px", fontWeight: 700, color: "#64748b", background: "#f1f5f9", padding: "2px 8px", borderRadius: "20px", textTransform: "uppercase", letterSpacing: "0.4px" }}>
+                  Explored
+                </span>
+              )}
+              {activeTag && (
+                <span style={{ fontSize: "10px", fontWeight: 700, color: "#4338ca", background: "#eef2ff", padding: "2px 8px", borderRadius: "20px", textTransform: "uppercase", letterSpacing: "0.4px" }}>
+                  ★ {activeTag}
+                </span>
+              )}
+            </div>
           </div>
 
-          {/* BACKUP — max 3 */}
-          {(card.backupOptions?.length ?? 0) > 0 && (
-            <Row label="Backup">
-              {head(card.backupOptions, 3).map((b, i) => (
-                <Chip key={i} text={clip(b, 22)} s={C.backup} />
-              ))}
-            </Row>
-          )}
+          <div style={{ display: "flex", alignItems: "center", gap: "10px", flexShrink: 0 }}>
+            <button
+              type="button"
+              aria-label={state.liked ? "Unlike" : "Like"}
+              onClick={(e) => {
+                e.stopPropagation();
+                handlers.onToggleLike(card.id);
+              }}
+              style={{
+                background: state.liked ? "#fff1f2" : "#f8fafc",
+                border: `1px solid ${state.liked ? "#fecdd3" : "#e8ecf4"}`,
+                borderRadius: "10px",
+                width: "36px",
+                height: "36px",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                cursor: "pointer",
+              }}
+            >
+              <HeartIcon filled={state.liked} />
+            </button>
+            <svg
+              width="18"
+              height="18"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="#94a3b8"
+              strokeWidth="2.5"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              style={{ transform: open ? "rotate(180deg)" : "none", transition: "transform 0.2s" }}
+            >
+              <path d="M6 9l6 6 6-6" />
+            </svg>
+          </div>
+        </div>
 
-          {/* DIVIDER */}
-          <div style={{ height: 1, background: "#f1f5f9" }} />
+        {card.whatItIs && (
+          <p style={{ fontSize: "13.5px", color: "#475569", lineHeight: 1.55 }}>{card.whatItIs}</p>
+        )}
+      </div>
 
-          {/* PRIORITY TAGS */}
+      {/* Expanded detail */}
+      {open && (
+        <div style={{ padding: "0 18px 18px", display: "flex", flexDirection: "column", gap: "16px", borderTop: "1px solid #f1f5f9", paddingTop: "16px" }}>
+          {/* Priority tag selector */}
           <div>
-            <span style={{ fontSize: 9, fontWeight: 700, color: "#94a3b8", textTransform: "uppercase" as const, letterSpacing: "0.5px", display: "block", marginBottom: 6 }}>Priority</span>
-            <div style={{ display: "flex", flexWrap: "wrap" as const, gap: 5 }}>
+            <p style={{ fontSize: "10px", fontWeight: 600, color: "#94a3b8", textTransform: "uppercase", letterSpacing: "0.4px", marginBottom: "8px" }}>
+              Set priority
+            </p>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: "6px" }}>
               {PRIORITY_TAGS.map((tag) => {
                 const active = state.tags.includes(tag);
                 return (
@@ -348,13 +268,14 @@ function CareerCardItem({ card, state, handlers }: { card: CardView; state: Inte
                     type="button"
                     onClick={() => handlers.onToggleTag(card.id, card.careerName, tag)}
                     style={{
-                      fontSize: 11, fontWeight: 600, padding: "3px 9px",
-                      borderRadius: 7, cursor: "pointer",
-                      border: `1.5px solid ${active ? "#4f46e5" : "#e2e8f0"}`,
+                      fontSize: "12px",
+                      fontWeight: 600,
+                      padding: "6px 12px",
+                      borderRadius: "20px",
+                      cursor: "pointer",
+                      border: active ? "1px solid #4f46e5" : "1px solid #e2e8f0",
                       background: active ? "#4f46e5" : "#fff",
-                      color: active ? "#fff" : "#64748b",
-                      transition: "all 0.12s",
-                      whiteSpace: "nowrap" as const,
+                      color: active ? "#fff" : "#475569",
                     }}
                   >
                     {active ? `★ ${tag}` : tag}
@@ -363,69 +284,140 @@ function CareerCardItem({ card, state, handlers }: { card: CardView; state: Inte
               })}
             </div>
           </div>
+
+          <Block label="Who it suits" value={card.whoItSuits} />
+          <Block label="A typical day" value={card.dailyLife} />
+          <Block label="How to get there" value={card.pathToAchieve} />
+
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(140px, 1fr))", gap: "14px" }}>
+            <Stat label="Salary range" value={card.salaryRange} />
+            <Stat label="Job security" value={card.jobSecurity} />
+            <Stat label="Work-life balance" value={card.workLifeBalance} />
+            <Stat label="Prep cost" value={card.preparationCost} />
+            <Stat label="Time investment" value={card.timeInvestment} />
+            <Stat label="Work environment" value={card.workEnvironment} />
+          </div>
+
+          {card.competitionLevel && (
+            <div>
+              <p style={{ fontSize: "10px", fontWeight: 600, color: "#94a3b8", textTransform: "uppercase", letterSpacing: "0.4px", marginBottom: "5px" }}>
+                Competition
+              </p>
+              <span style={{ fontSize: "12px", fontWeight: 600, color: comp.color, background: comp.bg, padding: "4px 10px", borderRadius: "8px" }}>
+                {card.competitionLevel}
+              </span>
+            </div>
+          )}
+
+          {card.requiredSkills?.length > 0 && (
+            <div>
+              <p style={{ fontSize: "10px", fontWeight: 600, color: "#94a3b8", textTransform: "uppercase", letterSpacing: "0.4px", marginBottom: "6px" }}>
+                Skills needed
+              </p>
+              <Pills items={card.requiredSkills} color="#1d4ed8" bg="#eff6ff" />
+            </div>
+          )}
+
+          <Block label="Growth scope" value={card.growthScope} />
+          <Block label="AI / automation impact" value={card.aiAutomationImpact} />
+
+          {card.backupOptions?.length > 0 && (
+            <div>
+              <p style={{ fontSize: "10px", fontWeight: 600, color: "#94a3b8", textTransform: "uppercase", letterSpacing: "0.4px", marginBottom: "6px" }}>
+                Backup options
+              </p>
+              <Pills items={card.backupOptions} color="#64748b" bg="#f1f5f9" />
+            </div>
+          )}
         </div>
       )}
     </div>
   );
 }
 
-// ── Section rank badge ────────────────────────────────────────────────────────
-
 function rankBadge(rank: number): { label: string; color: string; bg: string } {
-  if (rank === 1) return { label: "Top match",       color: "#15803d", bg: "#dcfce7" };
-  if (rank === 2) return { label: "Strong fit",      color: "#1d4ed8", bg: "#dbeafe" };
-  return            { label: "Worth exploring",      color: "#b45309", bg: "#fef3c7" };
+  if (rank === 1) return { label: "Top match", color: "#15803d", bg: "#dcfce7" };
+  if (rank === 2) return { label: "Strong fit", color: "#1d4ed8", bg: "#dbeafe" };
+  return { label: "Worth considering", color: "#b45309", bg: "#fef3c7" };
 }
 
-// ── Pending move type ─────────────────────────────────────────────────────────
-
-interface PendingMove { cardId: string; tag: string; toCareerName: string; fromCareerName: string; }
-
 // ── Main component ────────────────────────────────────────────────────────────
+
+interface PendingMove {
+  cardId: string;
+  tag: string;
+  toCareerName: string;
+  fromCareerName: string;
+}
 
 export default function RecommendationsClient({ status, sections, initialInteractions }: Props) {
   const router = useRouter();
   const triggered = useRef(false);
   const [retrying, setRetrying] = useState(false);
-  const [interactions, setInteractions] = useState<Record<string, InteractionState>>(initialInteractions ?? {});
+  const [interactions, setInteractions] = useState<Record<string, InteractionState>>(
+    initialInteractions ?? {},
+  );
   const [pendingMove, setPendingMove] = useState<PendingMove | null>(null);
-  const [activeSectionId, setActiveSectionId] = useState<string | null>(sections[0]?.id ?? null);
-  const [activeCategoryId, setActiveCategoryId] = useState<string | null>(sections[0]?.categories[0]?.id ?? null);
+  const [activeSectionId, setActiveSectionId] = useState<string | null>(
+    sections[0]?.id ?? null,
+  );
+  const [activeCategoryId, setActiveCategoryId] = useState<string | null>(
+    sections[0]?.categories[0]?.id ?? null,
+  );
 
   const inProgress = status === "PENDING" || status === "GENERATING";
 
+  // Auto-trigger generation + poll for completion while pending
   useEffect(() => {
     if (!inProgress) return;
+
     if (!triggered.current) {
       triggered.current = true;
       fetch("/api/recommendations/generate", { method: "POST" }).catch(() => {});
     }
+
     const interval = setInterval(() => router.refresh(), 12000);
     return () => clearInterval(interval);
   }, [inProgress, router]);
 
-  function getState(id: string): InteractionState { return interactions[id] ?? EMPTY_STATE; }
+  function getState(id: string): InteractionState {
+    return interactions[id] ?? EMPTY_STATE;
+  }
 
   function toggleLike(cardId: string) {
     const cur = getState(cardId).liked;
     const next = !cur;
     setInteractions((p) => ({ ...p, [cardId]: { ...(p[cardId] ?? EMPTY_STATE), liked: next } }));
-    const revert = () => setInteractions((p) => ({ ...p, [cardId]: { ...(p[cardId] ?? EMPTY_STATE), liked: cur } }));
-    fetch("/api/interactions/like", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ careerCardId: cardId, liked: next }) })
-      .then((r) => { if (!r.ok) revert(); }).catch(revert);
+    const revert = () =>
+      setInteractions((p) => ({ ...p, [cardId]: { ...(p[cardId] ?? EMPTY_STATE), liked: cur } }));
+    fetch("/api/interactions/like", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ careerCardId: cardId, liked: next }),
+    })
+      .then((res) => {
+        if (!res.ok) revert();
+      })
+      .catch(revert);
   }
 
   function markExplored(cardId: string) {
     if (getState(cardId).explored) return;
     setInteractions((p) => ({ ...p, [cardId]: { ...(p[cardId] ?? EMPTY_STATE), explored: true } }));
-    fetch("/api/interactions/explore", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ careerCardId: cardId }) }).catch(() => {});
+    fetch("/api/interactions/explore", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ careerCardId: cardId }),
+    }).catch(() => {});
   }
 
   function applyTagLocally(cardId: string, tag: string) {
     setInteractions((p) => {
       const copy: Record<string, InteractionState> = {};
       for (const id of Object.keys(p)) {
-        copy[id] = p[id].tags.includes(tag) ? { ...p[id], tags: p[id].tags.filter((t) => t !== tag) } : p[id];
+        copy[id] = p[id].tags.includes(tag)
+          ? { ...p[id], tags: p[id].tags.filter((t) => t !== tag) }
+          : p[id];
       }
       const base = copy[cardId] ?? EMPTY_STATE;
       copy[cardId] = { ...base, tags: Array.from(new Set([...base.tags, tag])) };
@@ -434,31 +426,62 @@ export default function RecommendationsClient({ status, sections, initialInterac
   }
 
   function removeTagLocally(cardId: string, tag: string) {
-    setInteractions((p) => ({ ...p, [cardId]: { ...(p[cardId] ?? EMPTY_STATE), tags: (p[cardId]?.tags ?? []).filter((t) => t !== tag) } }));
+    setInteractions((p) => ({
+      ...p,
+      [cardId]: { ...(p[cardId] ?? EMPTY_STATE), tags: (p[cardId]?.tags ?? []).filter((t) => t !== tag) },
+    }));
   }
 
   async function assignTag(cardId: string, tag: string, confirm: boolean) {
     try {
-      const res = await fetch("/api/interactions/tag", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ careerCardId: cardId, tag, action: "assign", confirm }) });
-      if (res.status === 409) return false;
-      if (res.ok) { applyTagLocally(cardId, tag); return true; }
-    } catch { /* ignore */ }
-    return true;
+      const res = await fetch("/api/interactions/tag", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ careerCardId: cardId, tag, action: "assign", confirm }),
+      });
+      if (res.status === 409) return false; // conflict — caller handles
+      if (res.ok) {
+        applyTagLocally(cardId, tag);
+        return true;
+      }
+    } catch {
+      /* ignore */
+    }
+    return true; // don't surface a conflict prompt for generic failures
   }
 
   async function toggleTag(cardId: string, careerName: string, tag: string) {
     const has = getState(cardId).tags.includes(tag);
+
     if (has) {
+      // Remove this tag from this card.
       removeTagLocally(cardId, tag);
-      fetch("/api/interactions/tag", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ careerCardId: cardId, tag, action: "remove" }) }).catch(() => {});
+      fetch("/api/interactions/tag", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ careerCardId: cardId, tag, action: "remove" }),
+      }).catch(() => {});
       return;
     }
-    const res = await fetch("/api/interactions/tag", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ careerCardId: cardId, tag, action: "assign", confirm: false }) }).catch(() => null);
+
+    // Assign — may conflict if another card holds the tag.
+    const res = await fetch("/api/interactions/tag", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ careerCardId: cardId, tag, action: "assign", confirm: false }),
+    }).catch(() => null);
+
     if (res && res.status === 409) {
       const data = (await res.json().catch(() => ({}))) as { currentCareerName?: string };
-      setPendingMove({ cardId, tag, toCareerName: careerName, fromCareerName: data.currentCareerName ?? "another career" });
+      setPendingMove({
+        cardId,
+        tag,
+        toCareerName: careerName,
+        fromCareerName: data.currentCareerName ?? "another career",
+      });
       return;
     }
+
     if (res && res.ok) applyTagLocally(cardId, tag);
   }
 
@@ -471,49 +494,89 @@ export default function RecommendationsClient({ status, sections, initialInterac
 
   async function retry() {
     setRetrying(true);
-    try { await fetch("/api/recommendations/generate", { method: "POST" }); router.refresh(); }
-    finally { setTimeout(() => setRetrying(false), 1500); }
+    try {
+      await fetch("/api/recommendations/generate", { method: "POST" });
+      router.refresh();
+    } finally {
+      setTimeout(() => setRetrying(false), 1500);
+    }
   }
 
-  // ── Loading ───────────────────────────────────────────────────────────────
-
+  // ── In-progress ─────────────────────────────────────────────
   if (inProgress) {
     return (
-      <div style={{ background: "#fff", border: "1px solid #e8ecf4", borderRadius: 14, padding: "32px 20px", textAlign: "center" }}>
-        <div style={{ width: 40, height: 40, border: "3px solid #e2e8f0", borderTop: "3px solid #4f46e5", borderRadius: "50%", margin: "0 auto 16px", animation: "spin 0.9s linear infinite" }} />
-        <style>{`@keyframes spin{to{transform:rotate(360deg)}}`}</style>
-        <p style={{ fontSize: 15, fontWeight: 600, color: "#0f172a", marginBottom: 6 }}>Finding your career matches…</p>
-        <p style={{ fontSize: 13, color: "#64748b" }}>The AI is analysing your profile. Page updates automatically.</p>
+      <div style={{ background: "#fff", border: "1px solid #e8ecf4", borderRadius: "16px", padding: "36px 24px", textAlign: "center", boxShadow: "0 1px 4px rgba(0,0,0,0.04)" }}>
+        <div
+          style={{
+            width: "48px",
+            height: "48px",
+            border: "3px solid #e2e8f0",
+            borderTop: "3px solid #4f46e5",
+            borderRadius: "50%",
+            margin: "0 auto 20px",
+            animation: "spin 0.9s linear infinite",
+          }}
+        />
+        <style>{`@keyframes spin { to { transform: rotate(360deg); } }`}</style>
+        <p style={{ fontSize: "16px", fontWeight: 600, color: "#0f172a", marginBottom: "8px" }}>
+          Finding your best career matches…
+        </p>
+        <p style={{ fontSize: "14px", color: "#64748b" }}>
+          The AI is building stage-safe recommendations from your profile. This takes about a minute — the page updates automatically.
+        </p>
       </div>
     );
   }
 
-  // ── Failed ────────────────────────────────────────────────────────────────
-
+  // ── Failed ──────────────────────────────────────────────────
   if (status === "FAILED") {
     return (
-      <div style={{ background: "#fef2f2", border: "1px solid #fecaca", borderRadius: 14, padding: 20, textAlign: "center" }}>
-        <p style={{ fontSize: 14, fontWeight: 600, color: "#b91c1c", marginBottom: 6 }}>Could not generate recommendations</p>
-        <p style={{ fontSize: 13, color: "#64748b", marginBottom: 14 }}>Temporary AI issue. Try again shortly.</p>
-        <button onClick={retry} disabled={retrying} style={{ background: "#dc2626", color: "#fff", fontSize: 13, fontWeight: 600, padding: "8px 18px", borderRadius: 8, border: "none", cursor: retrying ? "default" : "pointer", opacity: retrying ? 0.7 : 1 }}>
+      <div style={{ background: "#fef2f2", border: "1px solid #fecaca", borderRadius: "16px", padding: "24px", textAlign: "center" }}>
+        <p style={{ fontSize: "15px", fontWeight: 600, color: "#b91c1c", marginBottom: "8px" }}>
+          Could not generate recommendations
+        </p>
+        <p style={{ fontSize: "14px", color: "#64748b", marginBottom: "16px" }}>
+          This is usually a temporary AI quota issue. You can try again now or check back in a little while.
+        </p>
+        <button
+          onClick={retry}
+          disabled={retrying}
+          style={{
+            background: "#dc2626",
+            color: "#fff",
+            fontSize: "14px",
+            fontWeight: 600,
+            padding: "9px 20px",
+            borderRadius: "9px",
+            border: "none",
+            cursor: retrying ? "default" : "pointer",
+            opacity: retrying ? 0.7 : 1,
+          }}
+        >
           {retrying ? "Retrying…" : "Try again"}
         </button>
       </div>
     );
   }
 
-  // ── Ready ─────────────────────────────────────────────────────────────────
-
+  // ── Ready ───────────────────────────────────────────────────
   if (status === "READY" && sections.length > 0) {
-    const handlers: CardHandlers = { onToggleLike: toggleLike, onExplore: markExplored, onToggleTag: toggleTag };
-    const activeSection = sections.find((s) => s.id === activeSectionId) ?? sections[0];
-    const activeCategory = activeSection.categories.find((c) => c.id === activeCategoryId) ?? activeSection.categories[0];
+    const handlers: CardHandlers = {
+      onToggleLike: toggleLike,
+      onExplore: markExplored,
+      onToggleTag: toggleTag,
+    };
+
+    const activeSection =
+      sections.find((s) => s.id === activeSectionId) ?? sections[0];
+    const activeCategory =
+      activeSection.categories.find((c) => c.id === activeCategoryId) ??
+      activeSection.categories[0];
 
     return (
-      <div style={{ display: "flex", flexDirection: "column" as const, gap: 16, boxSizing: "border-box" as const, width: "100%", minWidth: 0 }}>
-
-        {/* Section selector */}
-        <div style={{ display: "flex", flexWrap: "wrap" as const, gap: 7 }}>
+      <div style={{ display: "flex", flexDirection: "column", gap: "24px" }}>
+        {/* Mode selector buttons */}
+        <div style={{ display: "flex", flexWrap: "wrap", gap: "10px" }}>
           {sections.map((section) => {
             const badge = rankBadge(section.rank);
             const active = section.id === activeSection.id;
@@ -521,11 +584,37 @@ export default function RecommendationsClient({ status, sections, initialInterac
               <button
                 key={section.id}
                 type="button"
-                onClick={() => { setActiveSectionId(section.id); setActiveCategoryId(section.categories[0]?.id ?? null); }}
-                style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, fontWeight: 600, padding: "8px 12px", borderRadius: 10, cursor: "pointer", border: active ? "1px solid #4f46e5" : "1px solid #e2e8f0", background: active ? "#4f46e5" : "#fff", color: active ? "#fff" : "#334155", boxShadow: active ? "0 2px 6px rgba(79,70,229,0.2)" : "none", transition: "all 0.14s", whiteSpace: "nowrap" as const }}
+                onClick={() => {
+                  setActiveSectionId(section.id);
+                  setActiveCategoryId(section.categories[0]?.id ?? null);
+                }}
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: "8px",
+                  fontSize: "14px",
+                  fontWeight: 600,
+                  padding: "10px 16px",
+                  borderRadius: "12px",
+                  cursor: "pointer",
+                  border: active ? "1px solid #4f46e5" : "1px solid #e2e8f0",
+                  background: active ? "#4f46e5" : "#fff",
+                  color: active ? "#fff" : "#334155",
+                  boxShadow: active ? "0 2px 8px rgba(79,70,229,0.25)" : "none",
+                  transition: "all 0.15s",
+                }}
               >
-                {clip(section.title, 30)}
-                <span style={{ fontSize: 9, fontWeight: 700, color: active ? "#fff" : badge.color, background: active ? "rgba(255,255,255,0.2)" : badge.bg, padding: "2px 6px", borderRadius: 20, whiteSpace: "nowrap" as const }}>
+                {section.title}
+                <span
+                  style={{
+                    fontSize: "10px",
+                    fontWeight: 700,
+                    color: active ? "#fff" : badge.color,
+                    background: active ? "rgba(255,255,255,0.22)" : badge.bg,
+                    padding: "2px 8px",
+                    borderRadius: "20px",
+                  }}
+                >
                   {badge.label}
                 </span>
               </button>
@@ -533,8 +622,8 @@ export default function RecommendationsClient({ status, sections, initialInterac
           })}
         </div>
 
-        {/* Category selector */}
-        <div style={{ display: "flex", flexWrap: "wrap" as const, gap: 6 }}>
+        {/* Category selector buttons */}
+        <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
           {activeSection.categories.map((cat) => {
             const active = cat.id === activeCategory?.id;
             return (
@@ -542,34 +631,105 @@ export default function RecommendationsClient({ status, sections, initialInterac
                 key={cat.id}
                 type="button"
                 onClick={() => setActiveCategoryId(cat.id)}
-                style={{ fontSize: 12, fontWeight: 600, padding: "6px 12px", borderRadius: 20, cursor: "pointer", border: active ? "1px solid #4338ca" : "1px solid #e2e8f0", background: active ? "#eef2ff" : "#fff", color: active ? "#4338ca" : "#64748b", transition: "all 0.14s", whiteSpace: "nowrap" as const }}
+                style={{
+                  fontSize: "13px",
+                  fontWeight: 600,
+                  padding: "8px 14px",
+                  borderRadius: "20px",
+                  cursor: "pointer",
+                  border: active ? "1px solid #4338ca" : "1px solid #e2e8f0",
+                  background: active ? "#eef2ff" : "#fff",
+                  color: active ? "#4338ca" : "#64748b",
+                  transition: "all 0.15s",
+                }}
               >
-                {clip(cat.name, 28)}
+                {cat.name}
               </button>
             );
           })}
         </div>
 
-        {/* Cards list */}
+        {/* Active category cards */}
         {activeCategory && (
-          <div style={{ display: "flex", flexDirection: "column" as const, gap: 7 }}>
-            {activeCategory.cards.map((card) => (
-              <CareerCardItem key={card.id} card={card} state={getState(card.id)} handlers={handlers} />
-            ))}
+          <div>
+            <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+              {activeCategory.cards.map((card) => (
+                <CareerCardItem
+                  key={card.id}
+                  card={card}
+                  state={getState(card.id)}
+                  handlers={handlers}
+                />
+              ))}
+            </div>
           </div>
         )}
 
         {/* Move-tag confirmation modal */}
         {pendingMove && (
-          <div onClick={() => setPendingMove(null)} style={{ position: "fixed", inset: 0, background: "rgba(15,23,42,0.45)", display: "flex", alignItems: "center", justifyContent: "center", padding: 16, zIndex: 50 }}>
-            <div onClick={(e) => e.stopPropagation()} style={{ background: "#fff", borderRadius: 14, padding: 20, maxWidth: 340, width: "100%", boxShadow: "0 16px 40px rgba(0,0,0,0.22)" }}>
-              <p style={{ fontSize: 15, fontWeight: 700, color: "#0f172a", marginBottom: 8 }}>Move {pendingMove.tag}?</p>
-              <p style={{ fontSize: 13, color: "#475569", lineHeight: 1.6, marginBottom: 18 }}>
-                <strong>{pendingMove.tag}</strong> is on <strong>{pendingMove.fromCareerName}</strong>. Move it to <strong>{pendingMove.toCareerName}</strong>?
+          <div
+            onClick={() => setPendingMove(null)}
+            style={{
+              position: "fixed",
+              inset: 0,
+              background: "rgba(15,23,42,0.45)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              padding: "20px",
+              zIndex: 50,
+            }}
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              style={{
+                background: "#fff",
+                borderRadius: "16px",
+                padding: "24px",
+                maxWidth: "380px",
+                width: "100%",
+                boxShadow: "0 20px 50px rgba(0,0,0,0.25)",
+              }}
+            >
+              <p style={{ fontSize: "16px", fontWeight: 700, color: "#0f172a", marginBottom: "10px" }}>
+                Move {pendingMove.tag}?
               </p>
-              <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
-                <button onClick={() => setPendingMove(null)} style={{ fontSize: 13, fontWeight: 600, color: "#475569", background: "#f1f5f9", border: "none", borderRadius: 8, padding: "8px 14px", cursor: "pointer" }}>Cancel</button>
-                <button onClick={confirmMove} style={{ fontSize: 13, fontWeight: 600, color: "#fff", background: "#4f46e5", border: "none", borderRadius: 8, padding: "8px 14px", cursor: "pointer" }}>Move tag</button>
+              <p style={{ fontSize: "14px", color: "#475569", lineHeight: 1.6, marginBottom: "20px" }}>
+                <strong>{pendingMove.tag}</strong> is currently on{" "}
+                <strong>{pendingMove.fromCareerName}</strong>. Move it to{" "}
+                <strong>{pendingMove.toCareerName}</strong> instead?
+              </p>
+              <div style={{ display: "flex", gap: "10px", justifyContent: "flex-end" }}>
+                <button
+                  onClick={() => setPendingMove(null)}
+                  style={{
+                    fontSize: "14px",
+                    fontWeight: 600,
+                    color: "#475569",
+                    background: "#f1f5f9",
+                    border: "none",
+                    borderRadius: "9px",
+                    padding: "9px 16px",
+                    cursor: "pointer",
+                  }}
+                >
+                  Cancel
+                </button>
+                <button
+                  onClick={confirmMove}
+                  style={{
+                    fontSize: "14px",
+                    fontWeight: 600,
+                    color: "#fff",
+                    background: "#4f46e5",
+                    border: "none",
+                    borderRadius: "9px",
+                    padding: "9px 16px",
+                    cursor: "pointer",
+                  }}
+                >
+                  Move tag
+                </button>
               </div>
             </div>
           </div>
@@ -578,14 +738,31 @@ export default function RecommendationsClient({ status, sections, initialInterac
     );
   }
 
-  // ── Ready but empty ───────────────────────────────────────────────────────
-
+  // ── Ready but no data (rare — validation normally prevents this) ─
   if (status === "READY") {
     return (
-      <div style={{ background: "#fff", border: "1px solid #e8ecf4", borderRadius: 14, padding: 20, textAlign: "center" }}>
-        <p style={{ fontSize: 14, fontWeight: 600, color: "#0f172a", marginBottom: 6 }}>No recommendations yet</p>
-        <p style={{ fontSize: 13, color: "#64748b", marginBottom: 14 }}>Something went wrong. Try generating again.</p>
-        <button onClick={retry} disabled={retrying} style={{ background: "#4f46e5", color: "#fff", fontSize: 13, fontWeight: 600, padding: "8px 18px", borderRadius: 8, border: "none", cursor: retrying ? "default" : "pointer", opacity: retrying ? 0.7 : 1 }}>
+      <div style={{ background: "#fff", border: "1px solid #e8ecf4", borderRadius: "16px", padding: "24px", textAlign: "center" }}>
+        <p style={{ fontSize: "15px", fontWeight: 600, color: "#0f172a", marginBottom: "8px" }}>
+          No recommendations to show yet
+        </p>
+        <p style={{ fontSize: "14px", color: "#64748b", marginBottom: "16px" }}>
+          Something went wrong building your matches. Please try generating again.
+        </p>
+        <button
+          onClick={retry}
+          disabled={retrying}
+          style={{
+            background: "#4f46e5",
+            color: "#fff",
+            fontSize: "14px",
+            fontWeight: 600,
+            padding: "9px 20px",
+            borderRadius: "9px",
+            border: "none",
+            cursor: retrying ? "default" : "pointer",
+            opacity: retrying ? 0.7 : 1,
+          }}
+        >
           {retrying ? "Retrying…" : "Try again"}
         </button>
       </div>
