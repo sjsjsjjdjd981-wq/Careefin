@@ -1,0 +1,122 @@
+Build the career recommendation engine for the app.
+
+Plan:
+The interview and student profile generation already exist.
+Now the system must read the saved StudentProfile, the stage data, and the eligibility data, then generate career recommendations for the student.
+
+This is the core product output.
+The app must tell the student which careers are most suitable for them based on:
+- detailed student profile
+- academic stage
+- stream
+- subjects
+- graduation degree text if applicable
+- eligibility constraints
+
+Important product logic:
+- A below-10th student must not receive careers that require 12th or graduation.
+- A 10th-passed student must only receive eligible options for that stage.
+- A 12th student must only receive careers that match their stream/subjects.
+- A commerce student must not receive careers that are clearly not possible for commerce.
+- Graduation users must be matched using their typed degree text.
+- Career recommendation must always respect eligibility first, then fit.
+
+What to build:
+
+1. Recommendation generation service
+- Read the saved student profile from the database.
+- Read stage, stream, subjects, or graduation degree.
+- Send all of this context to Gemini.
+- Gemini must generate career recommendations.
+
+2. Recommendation output structure
+The final result must create 3 ranked modes:
+- Best for you
+- 2nd best for you
+- 3rd best for you
+
+Each mode must contain:
+- sections
+- categories
+- career cards
+
+3. Raw recommendation logic
+- First generate the best career options for the student.
+- Then group those options into sections.
+- Then group them into categories.
+- Then create career cards for each option.
+- Do not hardcode fixed sections or fixed categories.
+- AI must decide the grouping dynamically.
+
+4. Mandatory Government section
+Every mode must include a section called:
+- Government Career Options
+
+This section must always exist in:
+- Best for you
+- 2nd best for you
+- 3rd best for you
+
+5. Career card generation
+Each career card must include:
+- career name
+- what it is
+- who it suits
+- daily life
+- salary
+- path to achieve
+- competition level
+- required skills
+- growth scope
+- work-life balance
+- job security
+- preparation cost
+- time investment
+- work environment
+- AI/automation impact
+- backup options
+- recommendation rating from 1 to 7
+- already explored flag
+- liked flag
+
+6. Career ranking logic
+- Use the detailed profile to rank careers.
+- Use the stage to filter out ineligible options.
+- Use simple clear rating output from 1 to 7 stars.
+- Do not show complex match score to the user.
+
+7. Save result to database
+- Save the generated recommendation result in the RecommendationResult table.
+- Save sections, categories, and career cards properly.
+- Set the result status to READY only after successful generation.
+
+8. Dashboard integration
+- When recommendation result is READY, dashboard should show:
+  - Best for you preview
+  - View report / view recommendations button
+- If result is not ready yet, show pending state.
+
+Important:
+- Do not change interview flow.
+- Do not change profile generation.
+- Do not build like system yet.
+- Do not build top tags yet.
+- Do not build compare yet.
+- Do not build any extra UI beyond the recommendation display and dashboard handoff.
+
+Rules:
+- Use Gemini only from the backend.
+- Never expose API keys in frontend.
+- Return structured JSON only.
+- Validate Gemini output before saving.
+- Retry once if the output is invalid.
+- Keep the code modular and future-proof.
+
+Goal:
+By the end of this part, the app should be able to:
+- take the completed student profile
+- generate stage-safe career recommendations
+- create Best for you / 2nd best for you / 3rd best for you
+- group careers into sections, categories, and cards
+- include Government Career Options in every mode
+- save and show the recommendation result

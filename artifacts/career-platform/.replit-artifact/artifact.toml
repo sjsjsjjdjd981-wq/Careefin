@@ -1,0 +1,36 @@
+kind = "web"
+previewPath = "/"
+title = "Career Platform"
+version = "1.0.0"
+id = "artifacts/career-platform"
+router = "path"
+
+[[integratedSkills]]
+name = "react-vite"
+version = "1.0.0"
+
+[[services]]
+name = "web"
+paths = ["/", "/api/auth", "/api/access-code", "/api/onboarding", "/api/interview", "/api/recommendations", "/api/interactions"]
+localPort = 19996
+
+[services.development]
+run = "pnpm --filter @workspace/career-platform run dev"
+
+[services.production]
+
+[services.production.build]
+args = ["pnpm", "--filter", "@workspace/career-platform", "run", "build"]
+
+[services.production.build.env]
+NODE_ENV = "production"
+
+[services.production.run]
+args = ["pnpm", "--filter", "@workspace/career-platform", "run", "start"]
+
+[services.production.run.env]
+PORT = "19996"
+NODE_ENV = "production"
+
+[services.env]
+PORT = "19996"

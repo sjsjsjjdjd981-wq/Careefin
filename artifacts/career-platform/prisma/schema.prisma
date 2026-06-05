@@ -1,0 +1,287 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─────────────────────────────────────────────────────────────
+// USERS & ACCESS
+// ─────────────────────────────────────────────────────────────
+
+model User {
+  id           String             @id @default(cuid())
+  firebaseUid  String             @unique
+  email        String             @unique
+  name         String?
+  photoUrl     String?
+  role         String             @default("USER")
+  deviceId     String?
+  accessCodeId String?            @unique
+  accessCode   AccessCode?        @relation(fields: [accessCodeId], references: [id])
+  stageProfile StageProfile?
+  sessions     InterviewSession[]
+  interactions UserCareerInteraction[]
+  createdAt    DateTime           @default(now())
+  updatedAt    DateTime           @updatedAt
+}
+
+model AccessCode {
+  id        String    @id @default(cuid())
+  code      String    @unique
+  status    String    @default("AVAILABLE") // AVAILABLE | USER_USED | REVOKED
+  label     String?
+  user      User?
+  createdAt DateTime  @default(now())
+  usedAt    DateTime?
+}
+
+// ─────────────────────────────────────────────────────────────
+// STAGE PROFILE (academic background — collected during onboarding)
+// ─────────────────────────────────────────────────────────────
+
+model StageProfile {
+  id               String             @id @default(cuid())
+  userId           String             @unique
+  user             User               @relation(fields: [userId], references: [id])
+  // Stage: below_10th | 10th_passed | 12th_passed | graduation
+  stage            String
+  stream           String?            // Science | Commerce | Arts | PCM | PCB | etc.
+  subjects         String[]           // selected subjects
+  graduationDegree String?            // free-text degree description for graduates
+  sessions         InterviewSession[]
+  createdAt        DateTime           @default(now())
+  updatedAt        DateTime           @updatedAt
+}
+
+// ─────────────────────────────────────────────────────────────
+// INTERVIEW (session + questions + answers)
+// ─────────────────────────────────────────────────────────────
+
+model InterviewSession {
+  id             String              @id @default(cuid())
+  userId         String
+  user           User                @relation(fields: [userId], references: [id])
+  stageProfileId String
+  stageProfile   StageProfile        @relation(fields: [stageProfileId], references: [id])
+  // IN_PROGRESS | COMPLETED | ABANDONED
+  status         String              @default("IN_PROGRESS")
+  // english | hindi | hinglish
+  language       String              @default("english")
+  questions      InterviewQuestion[]
+  studentProfile StudentProfile?
+  startedAt      DateTime            @default(now())
+  completedAt    DateTime?
+  createdAt      DateTime            @default(now())
+  updatedAt      DateTime            @updatedAt
+}
+
+model InterviewQuestion {
+  id           String           @id @default(cuid())
+  sessionId    String
+  session      InterviewSession @relation(fields: [sessionId], references: [id])
+  questionNo   Int
+  questionText String
+  answerText   String?
+  askedAt      DateTime         @default(now())
+  answeredAt   DateTime?
+}
+
+// ─────────────────────────────────────────────────────────────
+// STUDENT PROFILE (AI-generated after interview completes)
+// Rich structured breakdown of who the student is
+// ─────────────────────────────────────────────────────────────
+
+model StudentProfile {
+  id        String           @id @default(cuid())
+  userId    String
+  sessionId String           @unique
+  session   InterviewSession @relation(fields: [sessionId], references: [id])
+
+  // ── Generation status ───────────────────────────────────────
+  // PENDING | READY | FAILED
+  status    String           @default("PENDING")
+
+  // ── Narrative ───────────────────────────────────────────────
+  // Full paragraph summary of the student written by AI
+  narrativeSummary  String?
+
+  // ── Structured personality & preference fields ───────────────
+  interests         String[]   // e.g. ["mathematics", "visual design", "astronomy"]
+  strengths         String[]   // e.g. ["logical thinking", "quick learner"]
+  dislikes          String[]   // e.g. ["rote memorisation", "repetitive tasks"]
+
+  // Categorical preference fields — stored as short labels
+  // e.g. "hands-on" | "reading" | "watching" | "experimenting" | "being-taught" | "mixed"
+  learningStyle     String?
+
+  // e.g. "solo" | "team" | "mixed"
+  workingStyle      String?
+
+  // e.g. "people" | "systems" | "both"
+  peopleVsSystems   String?
+
+  // e.g. "creative" | "logical" | "balanced"
+  creativityVsLogic String?
+
+  // e.g. "stability" | "freedom" | "balanced"
+  stabilityVsFreedom String?
+
+  // e.g. "security-first" | "growth-first" | "impact-first" | "balanced"
+  financialMindset  String?
+
+  // e.g. "low" | "medium" | "high"
+  studyPatience     String?
+
+  // e.g. "calm" | "high-pressure" | "avoidant" | "adaptive"
+  pressureHandling  String?
+
+  // ── Motivations, goals, constraints ─────────────────────────
+  motivations       String[]   // e.g. ["recognition", "helping others", "mastery"]
+  futureGoals       String?    // free-text description of life they want
+  constraints       String[]   // e.g. ["family expectations", "financial pressure", "tier-2 city"]
+
+  // ── AI observations ─────────────────────────────────────────
+  personalityNotes  String[]   // open observations that don't fit other fields
+  careerAvoidance   String[]   // fields/careers student clearly dislikes or wants to avoid
+
+  // ── Stage snapshot (denormalised for easy querying) ──────────
+  stage             String
+  stream            String?
+  subjects          String[]
+  graduationDegree  String?
+
+  // ── Confidence ───────────────────────────────────────────────
+  // 0–100: how confident the AI is about this profile
+  confidenceScore   Int?
+
+  // ── Relation to recommendations ─────────────────────────────
+  recommendation    RecommendationResult?
+
+  generatedAt DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+}
+
+// ─────────────────────────────────────────────────────────────
+// RECOMMENDATION RESULT
+// Top-level container — one per StudentProfile
+// ─────────────────────────────────────────────────────────────
+
+model RecommendationResult {
+  id        String          @id @default(cuid())
+  profileId String          @unique
+  profile   StudentProfile  @relation(fields: [profileId], references: [id])
+
+  // PENDING | READY | FAILED
+  status      String          @default("PENDING")
+  sections    RecommendationSection[]
+
+  generatedAt DateTime?
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+}
+
+// ─────────────────────────────────────────────────────────────
+// RECOMMENDATION SECTION
+// rank 1 = "Best for you", rank 2 = "2nd best", rank 3 = "3rd best"
+// ─────────────────────────────────────────────────────────────
+
+model RecommendationSection {
+  id       String                 @id @default(cuid())
+  resultId String
+  result   RecommendationResult   @relation(fields: [resultId], references: [id])
+
+  rank     Int       // 1 | 2 | 3
+  title    String    // e.g. "Best for you"
+  summary  String?   // brief AI explanation of why this group fits
+  categories RecommendationCategory[]
+
+  createdAt DateTime @default(now())
+}
+
+// ─────────────────────────────────────────────────────────────
+// RECOMMENDATION CATEGORY
+// A grouping within a section, e.g. "Engineering", "Design", "Finance"
+// ─────────────────────────────────────────────────────────────
+
+model RecommendationCategory {
+  id        String                @id @default(cuid())
+  sectionId String
+  section   RecommendationSection @relation(fields: [sectionId], references: [id])
+
+  name         String  // e.g. "Engineering & Technology"
+  description  String? // brief summary of why this category fits
+  displayOrder Int     @default(0)
+  cards        CareerCard[]
+
+  createdAt DateTime @default(now())
+}
+
+// ─────────────────────────────────────────────────────────────
+// CAREER CARD
+// Detailed breakdown of a single career option
+// ─────────────────────────────────────────────────────────────
+
+model CareerCard {
+  id         String                 @id @default(cuid())
+  categoryId String
+  category   RecommendationCategory @relation(fields: [categoryId], references: [id])
+
+  // ── Identity ─────────────────────────────────────────────────
+  careerName    String  // e.g. "Product Designer"
+  whatItIs      String  // 2–3 sentence plain description
+  whoItSuits    String  // who this career fits best
+
+  // ── Day-to-day ───────────────────────────────────────────────
+  dailyLife     String  // what a typical day looks like
+
+  // ── Practical details ────────────────────────────────────────
+  salaryRange       String  // e.g. "₹4L–₹25L/year depending on experience"
+  pathToAchieve     String  // how to get here from the student's current stage
+  competitionLevel  String  // "low" | "moderate" | "high" | "very high"
+  requiredSkills    String[] // e.g. ["critical thinking", "communication"]
+  growthScope       String  // long-term growth potential description
+  workLifeBalance   String  // e.g. "good", "demanding", "flexible"
+  jobSecurity       String  // e.g. "high", "moderate", "low"
+  preparationCost   String  // e.g. "Low — free resources online", "High — ₹15–30L college fees"
+  timeInvestment    String  // e.g. "3–4 years of study + 1–2 years to establish"
+  workEnvironment   String  // e.g. "office", "remote", "field", "studio", "mixed"
+  aiAutomationImpact String // how AI/automation affects this career
+  backupOptions     String[] // related careers if this doesn't work out
+
+  // ── Rating ───────────────────────────────────────────────────
+  // 1 (weak fit) to 7 (exceptional fit)
+  recommendationRating Int
+
+  displayOrder Int @default(0)
+
+  // ── Interactions ─────────────────────────────────────────────
+  interactions UserCareerInteraction[]
+
+  createdAt DateTime @default(now())
+}
+
+// ─────────────────────────────────────────────────────────────
+// USER CAREER INTERACTION
+// Tracks liked, explored, and tagged careers per user
+// ─────────────────────────────────────────────────────────────
+
+model UserCareerInteraction {
+  id          String     @id @default(cuid())
+  userId      String
+  user        User       @relation(fields: [userId], references: [id])
+  careerCardId String
+  careerCard  CareerCard @relation(fields: [careerCardId], references: [id])
+
+  liked       Boolean    @default(false)
+  explored    Boolean    @default(false)
+  tags        String[]   // user-applied tags for later filtering
+
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+
+  @@unique([userId, careerCardId])
+}

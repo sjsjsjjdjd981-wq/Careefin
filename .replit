@@ -1,0 +1,52 @@
+modules = ["nodejs-24", "postgresql-16"]
+
+[deployment]
+router = "application"
+deploymentTarget = "autoscale"
+
+[deployment.postBuild]
+args = ["pnpm", "store", "prune"]
+env = { "CI" = "true" }
+
+[workflows]
+runButton = "Project"
+
+[agent]
+stack = "PNPM_WORKSPACE"
+expertMode = true
+
+[postMerge]
+path = "scripts/post-merge.sh"
+timeoutMs = 20000
+
+[[ports]]
+localPort = 8080
+externalPort = 8080
+
+[[ports]]
+localPort = 8081
+externalPort = 80
+
+[[ports]]
+localPort = 19996
+externalPort = 3000
+
+[[ports]]
+localPort = 25580
+externalPort = 3002
+
+[nix]
+channel = "stable-25_05"
+packages = ["photofield"]
+
+[userenv]
+
+[userenv.shared]
+ADMIN_USERNAME = "careefin_admin"
+ADMIN_PASSWORD = "86425296301209neha"
+NEXT_PUBLIC_FIREBASE_API_KEY = "AIzaSyD9KAvJvbc8WUuFp6cUwqWRQuWUAICeMYc"
+NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN = "careefin-e9260.firebaseapp.com"
+NEXT_PUBLIC_FIREBASE_PROJECT_ID = "careefin-e9260"
+NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET = "careefin-e9260.firebasestorage.app"
+NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID = "912101970898"
+NEXT_PUBLIC_FIREBASE_APP_ID = "1:912101970898:web:92fbd76bb8d49c0fe9ee0b"

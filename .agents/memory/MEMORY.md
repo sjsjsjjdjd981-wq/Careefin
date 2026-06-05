@@ -1,0 +1,3 @@
+- [careefin Part 2A architecture](part2a-architecture.md) — stage selection + interview session flow decisions worth carrying forward.
+- [careefin Gemini integration](gemini-integration.md) — user provided own GEMINI_API_KEY; uses @google/genai SDK with direct API (no Replit proxy).
+- [career-platform API proxy paths](api-proxy-paths.md) — every new /api/* route in the Next app must be added to its artifact.toml paths or it falls through to api-server.

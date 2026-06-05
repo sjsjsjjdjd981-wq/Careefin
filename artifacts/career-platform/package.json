@@ -1,0 +1,38 @@
+{
+  "name": "@workspace/career-platform",
+  "version": "0.0.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "build": "prisma generate && next build",
+    "start": "next start",
+    "typecheck": "tsc --noEmit",
+    "db:push": "prisma db push",
+    "db:generate": "prisma generate",
+    "db:seed": "tsx prisma/seed.ts",
+    "postinstall": "prisma generate"
+  },
+  "dependencies": {
+    "@google/genai": "^2.7.0",
+    "@prisma/client": "^6.10.0",
+    "clsx": "catalog:",
+    "firebase": "^11.9.0",
+    "firebase-admin": "^13.4.0",
+    "jose": "^5.10.0",
+    "lucide-react": "catalog:",
+    "next": "^15.3.3",
+    "react": "19.1.0",
+    "react-dom": "19.1.0",
+    "tailwind-merge": "catalog:"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "^4.1.14",
+    "@types/node": "catalog:",
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
+    "prisma": "^6.10.0",
+    "tailwindcss": "catalog:",
+    "tsx": "catalog:",
+    "typescript": "~5.9.3"
+  }
+}
