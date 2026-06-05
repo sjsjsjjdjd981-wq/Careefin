@@ -327,20 +327,18 @@ Return ONLY the JSON object. No explanation. No markdown. No code block wrapper.
 
 export interface CareerCardData {
   careerName: string;
-  whatItIs: string;
-  whoItSuits: string;
-  dailyLife: string;
+  qualification: string;
   salaryRange: string;
   pathToAchieve: string;
-  competitionLevel: string; // low | moderate | high | very high
+  competitionLevel: string; // Low | Moderate | High | Very High
   requiredSkills: string[];
-  growthScope: string;
-  workLifeBalance: string;
-  jobSecurity: string;
+  growthScope: string;     // Low | Moderate | High
+  workLifeBalance: string; // Low | Medium | High
+  jobSecurity: string;     // Low | Medium | High
   preparationCost: string;
   timeInvestment: string;
   workEnvironment: string;
-  aiAutomationImpact: string;
+  aiAutomationImpact: string; // Low Risk | Medium Risk | High Risk | Supportive
   backupOptions: string[];
   recommendationRating: number; // 1–7
 }
@@ -497,8 +495,6 @@ function validateRecMode(m: RecModeData): void {
       totalCards++;
       if (
         !nonEmpty(card.careerName) ||
-        !nonEmpty(card.whatItIs) ||
-        !nonEmpty(card.whoItSuits) ||
         !nonEmpty(card.pathToAchieve) ||
         typeof card.recommendationRating !== "number" ||
         Number.isNaN(card.recommendationRating)
@@ -550,32 +546,57 @@ MANDATORY: Exactly one category MUST be named "Government Career Options", conta
 
 Each category should have 1–3 career cards. Aim for 4–7 total career cards across the whole group.
 
+COMPACT CARD FORMAT — STRICT RULES (read carefully before generating):
+Every field in a career card must be ultra-short — chip/badge style. No sentences. No paragraphs. No explanations. Students scan 30–50 cards at a time; long text ruins the experience.
+
+Field-by-field rules and EXACT examples:
+
+"careerName"         → career title only, 1–4 words. Example: "Software Engineer"
+"qualification"      → minimum degree or certification needed, ≤5 words. Examples: "B.Tech CS", "12th PCM", "MBBS", "Any Graduation", "B.Com / CA"
+"salaryRange"        → Indian format, ≤8 chars. Examples: "₹20K–₹1L+", "₹50K–₹3L+", "₹8K–₹60K"
+"pathToAchieve"      → arrow steps only, ≤12 words total. Examples: "12th PCM → JEE → B.Tech CS", "12th PCB → NEET → MBBS", "B.Com → CA Foundation → CA"
+"competitionLevel"   → exactly one of: "Low" | "Moderate" | "High" | "Very High"
+"requiredSkills"     → array of 3–5 items, each ≤3 words. Examples: ["Coding", "Logic", "Debugging"], ["Communication", "Leadership", "Strategy"]
+"growthScope"        → exactly one of: "Low" | "Moderate" | "High"
+"workLifeBalance"    → exactly one of: "Low" | "Medium" | "High"
+"jobSecurity"        → exactly one of: "Low" | "Medium" | "High"
+"preparationCost"    → short format. Examples: "₹1L–₹15L", "₹5L–₹25L", "Low", "High"
+"timeInvestment"     → number + unit only. Examples: "4 Years", "6 Months", "2 Years", "5 Years"
+"workEnvironment"    → short labels, use • to separate if multiple. Examples: "Office", "Remote", "Field", "Office • Hybrid", "Hospital"
+"aiAutomationImpact" → exactly one of: "Low Risk" | "Medium Risk" | "High Risk" | "Supportive"
+"backupOptions"      → array of 2–3 items, each ≤3 words. Examples: ["Data Analyst", "Lecturer"], ["Business Analyst", "Project Mgr"]
+"recommendationRating" → integer 1–7
+
+FORBIDDEN in any field:
+- Sentences or explanatory text
+- Phrases like "depends on experience" or "varies by location"
+- The word "approximately" or any hedging
+- Any value longer than 15 words
+
 Return a JSON object with EXACTLY this structure:
 {
-  "summary": "1–2 sentences explaining why this group of careers fits the student",
+  "summary": "1 short sentence on why this career group fits the student",
   "categories": [
     {
       "name": "category name",
-      "description": "1 sentence on why this category fits the student",
+      "description": "1 short sentence on why this category fits",
       "cards": [
         {
-          "careerName": "specific career name",
-          "whatItIs": "2–3 sentence plain description",
-          "whoItSuits": "1–2 sentences on who this career suits",
-          "dailyLife": "what a typical day looks like, 1–2 sentences",
-          "salaryRange": "realistic Indian salary range, e.g. ₹4L–₹25L/year with experience",
-          "pathToAchieve": "concrete steps from the student's CURRENT stage to this career",
-          "competitionLevel": "exactly one of: low | moderate | high | very high",
-          "requiredSkills": ["3–6 key skills"],
-          "growthScope": "1–2 sentences on long-term growth potential",
-          "workLifeBalance": "short phrase, e.g. good | demanding | flexible | moderate",
-          "jobSecurity": "short phrase, e.g. high | moderate | low",
-          "preparationCost": "e.g. Low — free online resources | High — ₹15–30L college fees",
-          "timeInvestment": "e.g. 4 years study + 1–2 years to establish",
-          "workEnvironment": "short phrase, e.g. office | remote | field | studio | mixed",
-          "aiAutomationImpact": "1 sentence on how AI/automation affects this career",
-          "backupOptions": ["2–4 related fallback careers"],
-          "recommendationRating": a number from 1 to 7 (1 = weak fit, 7 = exceptional fit)
+          "careerName": "Software Engineer",
+          "qualification": "B.Tech CS",
+          "salaryRange": "₹25K–₹3L+",
+          "pathToAchieve": "12th PCM → JEE → B.Tech CS",
+          "competitionLevel": "High",
+          "requiredSkills": ["Coding", "Logic", "Problem Solving"],
+          "growthScope": "High",
+          "workLifeBalance": "Medium",
+          "jobSecurity": "High",
+          "preparationCost": "₹2L–₹15L",
+          "timeInvestment": "4 Years",
+          "workEnvironment": "Office • Hybrid",
+          "aiAutomationImpact": "Supportive",
+          "backupOptions": ["Data Analyst", "Business Analyst"],
+          "recommendationRating": 6
         }
       ]
     }

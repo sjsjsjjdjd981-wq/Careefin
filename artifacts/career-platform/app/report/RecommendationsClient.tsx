@@ -8,9 +8,7 @@ import { useRouter } from "next/navigation";
 export interface CardView {
   id: string;
   careerName: string;
-  whatItIs: string;
-  whoItSuits: string;
-  dailyLife: string;
+  qualification: string;
   salaryRange: string;
   pathToAchieve: string;
   competitionLevel: string;
@@ -215,9 +213,7 @@ interface CardHandlers {
 function CareerCardItem({ card, state, handlers }: { card: CardView; state: InteractionState; handlers: CardHandlers }) {
   const [open, setOpen] = useState(false);
 
-  // First path segment = qualification needed (e.g. "12th PCM")
-  const pathSegments = (card.pathToAchieve ?? "").split(/\s*[→>]\s*/).map((s) => s.trim()).filter(Boolean);
-  const qualification = clip(pathSegments[0], 22);
+  const qualification = clip(card.qualification || "", 22);
   const compCS = competitionCS(card.competitionLevel);
   const activeTag = PRIORITY_TAGS.find((t) => state.tags.includes(t));
 

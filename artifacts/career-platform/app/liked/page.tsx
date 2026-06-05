@@ -26,14 +26,14 @@ export default async function LikedPage() {
   const tagSummary: Record<string, string | null> = {};
   for (const t of PRIORITY_TAGS) tagSummary[t] = null;
 
-  const liked: { name: string; whatItIs: string; salaryRange: string; tag: string | null }[] = [];
+  const liked: { name: string; qualification: string; salaryRange: string; tag: string | null }[] = [];
   for (const i of interactions) {
     const cardTags = i.tags.filter(isPriorityTag).sort();
     for (const t of cardTags) tagSummary[t] = i.careerCard.careerName;
     if (i.liked) {
       liked.push({
         name: i.careerCard.careerName,
-        whatItIs: i.careerCard.whatItIs,
+        qualification: i.careerCard.qualification,
         salaryRange: i.careerCard.salaryRange,
         tag: cardTags[0] ?? null,
       });
@@ -190,27 +190,27 @@ export default async function LikedPage() {
                     boxShadow: "0 1px 4px rgba(0,0,0,0.04)",
                   }}
                 >
-                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "12px", marginBottom: c.whatItIs || c.salaryRange ? "8px" : 0 }}>
-                    <div style={{ display: "flex", alignItems: "center", gap: "9px", minWidth: 0 }}>
-                      <svg width="16" height="16" viewBox="0 0 24 24" fill="#e11d48" stroke="none" style={{ flexShrink: 0 }}>
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "10px", marginBottom: "8px" }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: "8px", minWidth: 0 }}>
+                      <svg width="15" height="15" viewBox="0 0 24 24" fill="#e11d48" stroke="none" style={{ flexShrink: 0 }}>
                         <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 1 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z" />
                       </svg>
-                      <h3 style={{ fontSize: "15px", fontWeight: 600, color: "#0f172a", lineHeight: 1.3 }}>{c.name}</h3>
+                      <h3 style={{ fontSize: "14px", fontWeight: 600, color: "#0f172a", lineHeight: 1.3, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{c.name}</h3>
                     </div>
                     {c.tag && (
-                      <span style={{ flexShrink: 0, fontSize: "10px", fontWeight: 700, color: "#4338ca", background: "#eef2ff", padding: "3px 9px", borderRadius: "20px", textTransform: "uppercase", letterSpacing: "0.4px" }}>
+                      <span style={{ flexShrink: 0, fontSize: "10px", fontWeight: 700, color: "#4338ca", background: "#eef2ff", padding: "2px 7px", borderRadius: "20px" }}>
                         ★ {c.tag}
                       </span>
                     )}
                   </div>
-                  {c.whatItIs && (
-                    <p style={{ fontSize: "13.5px", color: "#475569", lineHeight: 1.55, marginBottom: c.salaryRange ? "8px" : 0 }}>{c.whatItIs}</p>
-                  )}
-                  {c.salaryRange && (
-                    <p style={{ fontSize: "12px", color: "#64748b" }}>
-                      <span style={{ fontWeight: 600, color: "#94a3b8" }}>Salary: </span>{c.salaryRange}
-                    </p>
-                  )}
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: "5px" }}>
+                    {c.qualification && (
+                      <span style={{ fontSize: "11px", fontWeight: 500, color: "#5b21b6", background: "#f5f3ff", border: "1.5px solid #c4b5fd", borderRadius: "7px", padding: "2px 8px" }}>{c.qualification}</span>
+                    )}
+                    {c.salaryRange && (
+                      <span style={{ fontSize: "11px", fontWeight: 500, color: "#3730a3", background: "#eef2ff", border: "1.5px solid #a5b4fc", borderRadius: "7px", padding: "2px 8px" }}>{c.salaryRange}</span>
+                    )}
+                  </div>
                 </div>
               ))}
             </div>

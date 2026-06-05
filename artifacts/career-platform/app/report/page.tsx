@@ -78,9 +78,7 @@ export default async function ReportPage() {
       cards: c.cards.map((card) => ({
         id: card.id,
         careerName: card.careerName,
-        whatItIs: card.whatItIs,
-        whoItSuits: card.whoItSuits,
-        dailyLife: card.dailyLife,
+        qualification: card.qualification,
         salaryRange: card.salaryRange,
         pathToAchieve: card.pathToAchieve,
         competitionLevel: card.competitionLevel,
